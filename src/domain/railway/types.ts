@@ -176,3 +176,52 @@ export interface RailwayRouteResult {
 
   legs: RailwayRouteLeg[];
 }
+
+/**
+ * 鉄道ネットワークの編集対象となる状態。
+ *
+ * 将来的にはProjectの一部として扱う。
+ */
+export interface RailwayEditState {
+  network: RailwayNetwork;
+  stations: RailwayStation[];
+}
+
+/**
+ * Segment分割時に生成するID。
+ */
+export interface SegmentSplitIds {
+  nodeId: NodeId;
+  firstSegmentId: SegmentId;
+  secondSegmentId: SegmentId;
+}
+
+/**
+ * Segment分割前後の対応関係。
+ *
+ * Anchorの再配置に利用する。
+ */
+export interface SegmentSplitMapping {
+  oldSegmentId: SegmentId;
+
+  startNodeId: NodeId;
+  endNodeId: NodeId;
+  splitNodeId: NodeId;
+
+  firstSegmentId: SegmentId;
+  secondSegmentId: SegmentId;
+
+  originalLengthM: number;
+  splitOffsetM: number;
+
+  firstLengthM: number;
+  secondLengthM: number;
+}
+
+/**
+ * Segment分割の結果。
+ */
+export interface SegmentSplitResult {
+  state: RailwayEditState;
+  mapping: SegmentSplitMapping;
+}
