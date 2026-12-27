@@ -18,10 +18,6 @@ import {
 } from "maplibre-gl";
 
 import type {
-  GeoJSONSource,
-} from "maplibre-gl";
-
-import type {
   RailwayEditState,
   StationId,
 } from "../src/domain/railway/types.js";
@@ -261,23 +257,97 @@ function resetRouteSelection(): void {
 function updateRouteLayer(
   targetMap: MapLibreMap | null = map,
 ): void {
-  const source = targetMap?.getSource(
-    "selected-route",
-  ) as GeoJSONSource | undefined;
-
-  if (!source) {
+  if (
+    !targetMap ||
+    !targetMap.getLayer("railway")
+  ) {
     return;
   }
 
   const resolution = routeResolution.value;
 
-  source.setData(
-    createRouteGeoJSON(
-      resolution.status === "ready"
-        ? resolution.result
-        : null,
-    ),
+  const geojson = createRouteGeoJSON(
+    resolution.status === "ready"
+      ? resolution.result
+      : null,
   );
+
+  console.info("[Route]", {
+    status: resolution.status,
+
+    distanceM:
+      resolution.status === "ready"
+        ? resolution.result.distanceM
+        : null,
+
+    coordinateCount:
+      resolution.status === "ready"
+        ? resolution.result.coordinates.length
+        : 0,
+
+    featureCount: geojson.features.length,
+  });
+
+  // 以前の経路Layerを削除する。
+
+  if (targetMap.getLayer("selected-route")) {
+    targetMap.removeLayer("selected-route");
+  }
+
+  // Layerを削除してからSourceを削除する。
+
+  if (targetMap.getSource("selected-route")) {
+    targetMap.removeSource("selected-route");
+  }
+
+  // 経路が存在しない場合は描画しない。
+
+  if (geojson.features.length === 0) {
+    return;
+  }
+
+  // 実際の経路データを含むSourceを生成する。
+
+  targetMap.addSource("selected-route", {
+    type: "geojson",
+
+    data: geojson,
+  });
+
+  // 最上位に経路Layerを追加する。
+
+  targetMap.addLayer({
+    id: "selected-route",
+
+    type: "line",
+
+    source: "selected-route",
+
+    layout: {
+      "line-cap": "round",
+      "line-join": "round",
+    },
+
+    paint: {
+      "line-color": "#2563eb",
+
+      "line-opacity": 1,
+
+      "line-width": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+
+        4, 2.5,
+
+        10, 4.5,
+
+        18, 7,
+      ],
+    },
+  });
+
+  targetMap.triggerRepaint();
 }
 
 /**
@@ -514,12 +584,6 @@ function initializeMap(
           attribution:
             '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
         },
-
-        "selected-route": {
-          type: "geojson",
-
-          data: createRouteGeoJSON(null),
-        },
       },
 
       layers: [
@@ -593,35 +657,6 @@ function initializeMap(
               4, 1.5,
               10, 3,
               18, 6,
-            ],
-          },
-        },
-
-        {
-          id: "selected-route",
-
-          type: "line",
-
-          source: "selected-route",
-
-          layout: {
-            "line-cap": "round",
-            "line-join": "round",
-          },
-
-          paint: {
-            "line-color": "#2563eb",
-
-            "line-width": [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-
-              4, 2.5,
-
-              10, 4.5,
-
-              18, 7,
             ],
           },
         },
