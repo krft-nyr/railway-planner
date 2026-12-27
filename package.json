@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "osm:extract": "python3 scripts/extract-osm.py",
+    "osm:import": "tsx scripts/import-osm.ts"
   },
   "dependencies": {
     "@turf/turf": "^7.5.1"

@@ -1,0 +1,104 @@
+{
+  "lines": [
+    {
+      "id": "sakhalin-east",
+      "relationId": 4630811,
+      "name": "東側本線",
+      "startNodeId": 2155811491,
+      "endNodeId": 2148932339,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [
+        775892051,
+        775892053,
+        1455855938
+      ],
+      "viaNodeIds": []
+    },
+    {
+      "id": "sakhalin-west",
+      "relationId": 4630812,
+      "name": "西側本線",
+      "startNodeId": 3300253193,
+      "endNodeId": 6648714137,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [
+        274546212,
+        274546207,
+        274546210,
+        274546209,
+        274546214,
+        382973801,
+        382973800,
+        274546215,
+        255081398,
+        678457231,
+        961931668,
+        961931667
+      ],
+      "viaNodeIds": []
+    },
+    {
+      "id": "toyoshin",
+      "relationId": 4632309,
+      "name": "豊真線",
+      "startNodeId": 923940231,
+      "endNodeId": 2946095033,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [],
+      "viaNodeIds": []
+    },
+    {
+      "id": "ilyinsk-arsentyevka-south",
+      "relationId": 4630815,
+      "name": "真久線（南側接続経路）",
+      "startNodeId": 1846598272,
+      "endNodeId": 2651687336,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [],
+      "viaNodeIds": []
+    },
+    {
+      "id": "ilyinsk-arsentyevka-north",
+      "relationId": 4630815,
+      "name": "真久線（北側接続経路）",
+      "startNodeId": 2651687839,
+      "endNodeId": 1846592595,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [],
+      "viaNodeIds": []
+    },
+    {
+      "id": "kawakami",
+      "relationId": 4630154,
+      "name": "川上線",
+      "startNodeId": 3374613818,
+      "endNodeId": 2599588036,
+      "includeWayIds": [
+        1455850568
+      ],
+      "allowServiceWayIds": [
+        1455850568
+      ]
+    },
+    {
+      "id": "naibuchi",
+      "relationId": 4630814,
+      "name": "内淵線",
+      "startNodeId": 2915344338,
+      "endNodeId": 3097050567,
+      "allowServiceWayIds": [
+        787922727
+      ]
+    }
+  ],
+  "stationMaxDistanceM": 200,
+  "stationAmbiguityM": 10,
+  "stationLineOverrides": {
+    "3374509426": "sakhalin-east"
+  }
+}

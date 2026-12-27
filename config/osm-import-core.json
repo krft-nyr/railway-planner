@@ -1,0 +1,70 @@
+{
+  "lines": [
+    {
+      "id": "sakhalin-east",
+      "relationId": 4630811,
+      "name": "東側本線",
+      "startNodeId": 2155811491,
+      "endNodeId": 2148932339,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [
+        775892051,
+        775892053,
+        1455855938
+      ],
+      "viaNodeIds": []
+    },
+    {
+      "id": "sakhalin-west",
+      "relationId": 4630812,
+      "name": "西側本線",
+      "startNodeId": 3300253193,
+      "endNodeId": 6648714137,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [
+        274546212,
+        274546207,
+        274546210,
+        274546209,
+        274546214,
+        382973801,
+        382973800,
+        274546215,
+        255081398,
+        678457231,
+        961931668,
+        961931667
+      ],
+      "viaNodeIds": []
+    },
+    {
+      "id": "ilyinsk-arsentyevka-south",
+      "relationId": 4630815,
+      "name": "真久線（南側接続経路）",
+      "startNodeId": 1846598272,
+      "endNodeId": 2651687336,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [],
+      "viaNodeIds": []
+    },
+    {
+      "id": "ilyinsk-arsentyevka-north",
+      "relationId": 4630815,
+      "name": "真久線（北側接続経路）",
+      "startNodeId": 2651687839,
+      "endNodeId": 1846592595,
+      "includeWayIds": [],
+      "excludeWayIds": [],
+      "allowServiceWayIds": [],
+      "viaNodeIds": []
+    }
+  ],
+  "stationMaxDistanceM": 200,
+  "stationAmbiguityM": 10,
+  "stationLineOverrides": {
+    "3374509426": "sakhalin-east"
+  }
+}
