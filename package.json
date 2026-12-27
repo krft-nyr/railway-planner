@@ -4,17 +4,26 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "dev": "vite",
+    "build": "pnpm typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit && vue-tsc --noEmit -p tsconfig.app.json",
     "test": "tsx --test tests/*.test.ts",
     "osm:extract": "python3 scripts/extract-osm.py",
     "osm:import": "tsx scripts/import-osm.ts"
   },
   "dependencies": {
-    "@turf/turf": "^7.5.1"
+    "@turf/turf": "^7.5.1",
+    "maplibre-gl": "^6.23.1",
+    "vue": "^3.5.48"
   },
   "devDependencies": {
+    "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
     "tsx": "^4.23.16",
-    "typescript": "^7.1.2"
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6",
+    "vue-tsc": "^3.4.4"
   }
 }
