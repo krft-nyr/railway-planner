@@ -689,3 +689,214 @@ button {
 
   border-color: #dc2626;
 }
+
+/* 編集モード切り替え */
+.editor-mode-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.editor-mode-tab {
+  flex: 1;
+  padding: 9px 8px;
+  background: #ffffff;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.editor-mode-tab:hover {
+  background: #f1f5f9;
+}
+
+.editor-mode-tab--active,
+.editor-mode-tab--active:hover {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+/* 駅編集ツール */
+.station-editor-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.station-editor-tool {
+  width: 100%;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.station-editor-tool--place {
+  color: #2563eb;
+}
+
+.station-editor-tool--place:hover {
+  background: #eff6ff;
+}
+
+.station-editor-tool--delete {
+  color: #dc2626;
+}
+
+.station-editor-tool--delete:hover {
+  background: #fef2f2;
+}
+
+.station-editor-tool--place.station-editor-tool--active {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+.station-editor-tool--delete.station-editor-tool--active {
+  background: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+
+.station-editor-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.station-editor-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.station-editor-status strong {
+  color: #1e293b;
+  font-size: 13px;
+}
+
+.station-editor-history {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+/* 仮設置駅 */
+.station-marker--draft {
+  background: #fef3c7;
+  border-color: #d97706;
+}
+
+.station-marker--draft .station-marker__label {
+  color: #b45309;
+  font-weight: 600;
+}
+
+/* 仮削除駅 */
+.station-marker--pending-deletion {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
+.station-marker--pending-deletion .station-marker__label {
+  color: #dc2626;
+  text-decoration: line-through;
+}
+
+.station-marker--draft.station-marker--selected {
+  background: #d97706;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px #d97706;
+}
+
+.station-marker--pending-deletion.station-marker--selected {
+  background: #dc2626;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px #dc2626;
+}
+
+/* 駅名編集 */
+.station-name-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.station-name-form label {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.station-name-input {
+  width: 100%;
+  padding: 9px 10px;
+  background: #ffffff;
+  color: #1e293b;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 14px;
+}
+
+.station-name-input:focus {
+  outline: 2px solid #93c5fd;
+  border-color: #2563eb;
+}
+
+.station-name-save {
+  padding: 9px 12px;
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.station-name-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* グローバル編集ペイン */
+.station-editor-global-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.station-editor-global-status strong {
+  font-size: 16px;
+}
+
+.station-editor-global-status span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.station-route-button--neutral {
+  color: #475569;
+}
+
+.station-route-button--neutral:hover {
+  background: #f1f5f9;
+}
+
+.station-route-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

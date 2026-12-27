@@ -46,7 +46,22 @@ import {
   collectRouteStations,
 } from "../src/domain/railway/routeStations.js";
 
+import { snapToNetwork } from "../src/domain/railway/anchor.js";
+
+import {
+  createStationEditHistory,
+  applyStationEdit,
+  undoStationEdit,
+  redoStationEdit,
+} from "../src/domain/railway/editing/stationEditing.js";
+
 import type {
+  StationEditHistory,
+  StationEditAction,
+} from "../src/domain/railway/editing/stationEditing.js";
+
+import type {
+  SegmentId,
   RailwayRouteStation,
 } from "../src/domain/railway/types.js";
 
@@ -73,6 +88,37 @@ const abortController = new AbortController();
 let map: MapLibreMap | null = null;
 
 const markers = new Map<StationId, Marker>();
+
+type EditorMode = "station" | "route";
+
+type StationTool = "none" | "place" | "delete";
+
+const editorMode = ref<EditorMode>("route");
+const stationTool = ref<StationTool>("none");
+
+const stationHistory = shallowRef<StationEditHistory | null>(null);
+
+const stationNameInput = ref("");
+
+let nextStationNumber = 0;
+
+const draftStationIds = computed(() => new Set(
+  stationHistory.value?.present.data.stations
+    .filter((station) => station.placement === "draft")
+    .map((station) => station.id) ?? [],
+));
+
+const pendingDeletionIds = computed(() => new Set(
+  stationHistory.value?.present.pendingDeletionIds ?? [],
+));
+
+const canUndoStationEdit = computed(
+  () => (stationHistory.value?.past.length ?? 0) > 0,
+);
+
+const canRedoStationEdit = computed(
+  () => (stationHistory.value?.future.length ?? 0) > 0,
+);
 
 /**
  * 現在編集中の経路。
@@ -385,55 +431,311 @@ const selectedStation = computed(() => {
   );
 });
 
+const stationPanelTitle = computed(() => {
+  if (editorMode.value === "route") {
+    return "駅情報";
+  }
+
+  if (stationTool.value === "place") {
+    return "駅編集（仮設置）";
+  }
+
+  if (stationTool.value === "delete") {
+    return "駅編集（仮削除）";
+  }
+
+  return "駅編集";
+});
+
+const showStationPanel = computed(
+  () =>
+    selectedStation.value !== null ||
+    (
+      editorMode.value === "station" &&
+      stationTool.value !== "none"
+    ),
+);
+
+watch(selectedStation, (entry) => {
+  stationNameInput.value = entry?.station.name ?? "";
+}, { flush: "sync" });
+
+/**
+ * 駅編集と経路設定を切り替える。
+ */
+function setEditorMode(mode: EditorMode): void {
+  if (editorMode.value === mode) {
+    return;
+  }
+
+  editorMode.value = mode;
+  selectStation(null);
+}
+
+/**
+ * 駅設置・駅削除ツールを切り替える。
+ */
+function toggleStationTool(tool: "place" | "delete"): void {
+  if (tool === "place" && pendingDeletionIds.value.size > 0) {
+    return;
+  }
+
+  if (tool === "delete" && draftStationIds.value.size > 0) {
+    return;
+  }
+
+  if (stationTool.value === tool) {
+    if (
+      draftStationIds.value.size > 0 ||
+      pendingDeletionIds.value.size > 0
+    ) {
+      selectStation(null);
+      return;
+    }
+
+    stationTool.value = "none";
+  } else {
+    stationTool.value = tool;
+  }
+
+  selectStation(null);
+}
+
+/**
+ * 削除された駅を経路設定から取り除く。
+ */
+function cleanRouteSelection(data: RailwayMapData): void {
+  const stationIds = new Set(
+    data.stations.map(({ station }) => station.id),
+  );
+
+  const selection = routeSelection.value;
+
+  const startStationId =
+    selection.startStationId !== null &&
+    stationIds.has(selection.startStationId)
+      ? selection.startStationId
+      : null;
+
+  const endStationId =
+    selection.endStationId !== null &&
+    stationIds.has(selection.endStationId)
+      ? selection.endStationId
+      : null;
+
+  const viaStationIds = selection.viaStationIds.filter(
+    (id) => stationIds.has(id),
+  );
+
+  if (
+    startStationId === selection.startStationId &&
+    endStationId === selection.endStationId &&
+    viaStationIds.length === selection.viaStationIds.length
+  ) {
+    return;
+  }
+
+  routeSelection.value = {
+    startStationId,
+    endStationId,
+    viaStationIds,
+  };
+}
+
+/**
+ * 編集履歴から駅状態と地図表示を更新する。
+ */
+function syncStationHistory(
+  history: StationEditHistory,
+  stationId: StationId | null,
+): void {
+  const data = createRailwayMapData(history.present.data);
+
+  stationHistory.value = history;
+  mapData.value = data;
+
+  // Undo/Redoで仮操作が復活した場合も対応するツールへ戻す。
+  if (draftStationIds.value.size > 0) {
+    stationTool.value = "place";
+  } else if (pendingDeletionIds.value.size > 0) {
+    stationTool.value = "delete";
+  }
+
+  cleanRouteSelection(data);
+
+  selectedStationId.value = data.stations.some(
+    ({ station }) => station.id === stationId,
+  )
+    ? stationId
+    : null;
+
+  if (map) {
+    renderStations(map, data);
+  }
+}
+
+/**
+ * 駅編集操作を実行する。
+ */
+function commitStationEdit(
+  action: StationEditAction,
+  stationId: StationId | null = selectedStationId.value,
+): void {
+  const history = stationHistory.value;
+
+  if (!history) {
+    return;
+  }
+
+  const next = applyStationEdit(history, action);
+
+  if (next !== history) {
+    syncStationHistory(next, stationId);
+  } else {
+    selectStation(stationId);
+  }
+}
+
+/**
+ * 駅名を保存する。
+ */
+function saveStationName(): void {
+  const stationId = selectedStationId.value;
+
+  if (stationId === null || !stationNameInput.value.trim()) {
+    return;
+  }
+
+  commitStationEdit({
+    type: "rename",
+    stationId,
+    name: stationNameInput.value,
+  });
+}
+
+/**
+ * 仮設置を確定・キャンセルする。
+ * 駅未選択時はすべての仮設置駅を対象とする。
+ */
+function resolveStationPlacement(confirm: boolean): void {
+  const stationId = selectedStationId.value ?? undefined;
+
+  commitStationEdit({
+    type: "resolve-placement",
+    stationId,
+    confirm,
+    name: confirm && stationId !== undefined
+      ? stationNameInput.value
+      : undefined,
+  }, null);
+}
+
+/**
+ * 仮削除を確定・キャンセルする。
+ * 駅未選択時はすべての仮削除駅を対象とする。
+ */
+function resolveStationDeletion(confirm: boolean): void {
+  commitStationEdit({
+    type: "resolve-deletion",
+    stationId: selectedStationId.value ?? undefined,
+    confirm,
+  }, null);
+}
+
+/**
+ * Undoを実行する。
+ */
+function undoStationChange(): void {
+  const history = stationHistory.value;
+
+  if (!history) {
+    return;
+  }
+
+  const next = undoStationEdit(history);
+
+  if (next !== history) {
+    syncStationHistory(next, null);
+  }
+}
+
+/**
+ * Redoを実行する。
+ */
+function redoStationChange(): void {
+  const history = stationHistory.value;
+
+  if (!history) {
+    return;
+  }
+
+  const next = redoStationEdit(history);
+
+  if (next !== history) {
+    syncStationHistory(next, null);
+  }
+}
+
+/**
+ * 駅マーカーがクリックされた場合の処理。
+ */
+function handleStationClick(stationId: StationId): void {
+  if (editorMode.value === "route" || stationTool.value === "none") {
+    selectStation(stationId);
+    return;
+  }
+
+  if (stationTool.value === "place") {
+    selectStation(
+      draftStationIds.value.has(stationId)
+        ? stationId
+        : null,
+    );
+    return;
+  }
+
+  if (stationTool.value === "delete") {
+    if (pendingDeletionIds.value.has(stationId)) {
+      selectStation(stationId);
+    } else {
+      commitStationEdit({
+        type: "mark-deletion",
+        stationId,
+      }, stationId);
+    }
+  }
+}
+
 /**
  * 駅マーカーの表示状態を更新する。
  */
 function refreshMarkerStyles(): void {
   const route = routeSelection.value;
+  const isRouteMode = editorMode.value === "route";
 
   for (const [id, marker] of markers) {
     const element = marker.getElement();
 
-    const selected =
-      id === selectedStationId.value;
+    const selected = id === selectedStationId.value;
+    const isStart = isRouteMode && id === route.startStationId;
+    const isEnd = isRouteMode && id === route.endStationId;
+    const isVia = isRouteMode && route.viaStationIds.includes(id);
 
-    const isStart =
-      id === route.startStationId;
+    const isDraft = draftStationIds.value.has(id);
+    const isPendingDeletion = pendingDeletionIds.value.has(id);
 
-    const isEnd =
-      id === route.endStationId;
+    element.classList.toggle("station-marker--selected", selected);
+    element.classList.toggle("station-marker--route-start", isStart);
+    element.classList.toggle("station-marker--route-end", isEnd);
+    element.classList.toggle("station-marker--route-via", isVia);
+    element.classList.toggle("station-marker--draft", isDraft);
+    element.classList.toggle("station-marker--pending-deletion", isPendingDeletion);
 
-    const isVia =
-      route.viaStationIds.includes(id);
-
-    element.classList.toggle(
-      "station-marker--selected",
-      selected,
-    );
-
-    element.classList.toggle(
-      "station-marker--route-start",
-      isStart,
-    );
-
-    element.classList.toggle(
-      "station-marker--route-end",
-      isEnd,
-    );
-
-    element.classList.toggle(
-      "station-marker--route-via",
-      isVia,
-    );
-
-    element.setAttribute(
-      "aria-pressed",
-      String(selected),
-    );
+    element.setAttribute("aria-pressed", String(selected));
 
     element.style.zIndex = selected
       ? "10"
-      : isStart || isEnd || isVia
+      : isStart || isEnd || isVia || isDraft || isPendingDeletion
         ? "5"
         : "";
   }
@@ -482,14 +784,10 @@ function createStationMarker(
 
   element.appendChild(label);
 
-  element.addEventListener(
-    "click",
-    (event) => {
-      event.stopPropagation();
-
-      selectStation(station.id);
-    },
-  );
+  element.addEventListener("click", (event) => {
+    event.stopPropagation();
+    handleStationClick(station.id);
+  });
 
   return new Marker({
     element,
@@ -706,7 +1004,69 @@ function initializeMap(
     updateRouteLayer(instance);
   });
 
-  instance.on("click", () => {
+  instance.on("click", (event) => {
+    const data = mapData.value;
+
+    if (
+      editorMode.value === "station" &&
+      stationTool.value === "place" &&
+      data !== null &&
+      instance.getLayer("railway")
+    ) {
+      const { x, y } = event.point;
+
+      // クリック地点の周囲8pxに描画されている線路を取得する。
+      const features = instance.queryRenderedFeatures(
+        [
+          [x - 8, y - 8],
+          [x + 8, y + 8],
+        ],
+        { layers: ["railway"] },
+      );
+
+      const segmentIds = new Set<SegmentId>();
+
+      for (const feature of features) {
+        const segmentId = feature.properties?.segmentId;
+
+        if (typeof segmentId === "string") {
+          segmentIds.add(segmentId);
+        }
+      }
+
+      if (segmentIds.size > 0) {
+        const snapped = snapToNetwork(
+          data.index,
+          [event.lngLat.lng, event.lngLat.lat],
+          Number.MAX_VALUE,
+          segmentIds,
+        );
+
+        if (snapped) {
+          let stationId: StationId;
+
+          do {
+            stationId = `custom-station-${++nextStationNumber}`;
+          } while (
+            data.stations.some(
+              ({ station }) => station.id === stationId,
+            )
+          );
+
+          commitStationEdit({
+            type: "add-draft",
+            station: {
+              id: stationId,
+              name: "新設駅",
+              anchor: snapped.anchor,
+            },
+          }, stationId);
+
+          return;
+        }
+      }
+    }
+
     selectStation(null);
   });
 
@@ -750,7 +1110,11 @@ async function initialize(): Promise<void> {
       return;
     }
 
-    const data = createRailwayMapData(state);
+    stationHistory.value = createStationEditHistory(state);
+
+    const data = createRailwayMapData(
+      stationHistory.value.present.data,
+    );
 
     mapData.value = data;
 
@@ -842,9 +1206,26 @@ onBeforeUnmount(() => {
       class="route-panel"
     >
       <header class="route-panel__header">
-        <h2>経路設定</h2>
+        <div class="editor-mode-tabs">
+          <button
+            type="button"
+            :class="{ 'editor-mode-tab--active': editorMode === 'station' }"
+            class="editor-mode-tab"
+            @click="setEditorMode('station')"
+          >
+            駅編集
+          </button>
+          <button
+            type="button"
+            :class="{ 'editor-mode-tab--active': editorMode === 'route' }"
+            class="editor-mode-tab"
+            @click="setEditorMode('route')"
+          >
+            経路設定
+          </button>
+        </div>
       </header>
-      <div class="route-panel__body">
+      <div v-if="editorMode === 'route'" class="route-panel__body">
         <div class="route-waypoint">
           <span class="route-point route-point--start">
           </span>
@@ -1057,74 +1438,213 @@ onBeforeUnmount(() => {
           </table>
         </section>
       </div>
-    </aside>
-    <aside
-      v-if="selectedStation"
-      class="station-panel"
-    >
-      <header class="station-panel__header">
-        <h2>駅情報</h2>
+      <div v-else class="route-panel__body">
+      <div class="station-editor-tools">
         <button
-          class="station-panel__close"
           type="button"
-          aria-label="駅情報を閉じる"
-          @click="selectStation(null)"
+          class="station-editor-tool station-editor-tool--place"
+          :class="{ 'station-editor-tool--active': stationTool === 'place' }"
+          :disabled="pendingDeletionIds.size > 0"
+          :aria-pressed="stationTool === 'place'"
+          @click="toggleStationTool('place')"
         >
-          ×
+          駅設置
         </button>
-      </header>
-      <div class="station-panel__body">
-        <h3 class="station-panel__name">
+        <button
+          type="button"
+          class="station-editor-tool station-editor-tool--delete"
+          :class="{ 'station-editor-tool--active': stationTool === 'delete' }"
+          :disabled="draftStationIds.size > 0"
+          :aria-pressed="stationTool === 'delete'"
+          @click="toggleStationTool('delete')"
+        >
+          駅削除
+        </button>
+      </div>
+      <div class="station-editor-status">
+        <template v-if="stationTool === 'place'">
+          <span>線路上をクリックして駅を設置</span>
+          <strong>仮設置中：{{ draftStationIds.size }}駅</strong>
+        </template>
+        <template v-else-if="stationTool === 'delete'">
+          <span>駅をクリックして仮削除</span>
+          <strong>仮削除中：{{ pendingDeletionIds.size }}駅</strong>
+        </template>
+        <span v-else>編集する駅を選択</span>
+      </div>
+      <div class="station-editor-history">
+        <button
+          type="button"
+          class="route-action-button"
+          :disabled="!canUndoStationEdit"
+          @click="undoStationChange"
+        >
+          Undo
+        </button>
+        <button
+          type="button"
+          class="route-action-button"
+          :disabled="!canRedoStationEdit"
+          @click="redoStationChange"
+        >
+          Redo
+        </button>
+      </div>
+    </div>
+    </aside>
+    <aside v-if="showStationPanel" class="station-panel">
+    <header class="station-panel__header">
+      <h2>{{ stationPanelTitle }}</h2>
+      <button
+        v-if="selectedStation"
+        class="station-panel__close"
+        type="button"
+        aria-label="駅情報を閉じる"
+        @click="selectStation(null)"
+      >
+        ×
+      </button>
+    </header>
+    <div class="station-panel__body">
+      <template v-if="selectedStation">
+        <form
+          v-if="editorMode === 'station' && stationTool !== 'delete'"
+          class="station-name-form"
+          @submit.prevent="saveStationName"
+        >
+          <label for="station-name-input">駅名設定</label>
+          <input
+            id="station-name-input"
+            v-model="stationNameInput"
+            type="text"
+            class="station-name-input"
+          />
+          <button
+            type="submit"
+            class="station-name-save"
+            :disabled="
+              !stationNameInput.trim() ||
+              stationNameInput.trim() === selectedStation.station.name
+            "
+          >
+            駅名を保存
+          </button>
+        </form>
+        <h3 v-else class="station-panel__name">
           {{ selectedStation.station.name }}
         </h3>
         <dl class="station-info">
           <dt>設置状態</dt>
           <dd>
             {{
-              selectedStation.station.placement === "existing"
-                ? "既設駅"
-                : selectedStation.station.placement === "draft"
-                  ? "仮設置"
-                  : "新設駅"
+              pendingDeletionIds.has(selectedStation.station.id)
+                ? "仮削除"
+                : selectedStation.station.placement === "existing"
+                  ? "既設駅"
+                  : selectedStation.station.placement === "draft"
+                    ? "仮設置"
+                    : "新設駅"
             }}
           </dd>
           <dt>緯度</dt>
-          <dd>
-            {{
-              selectedStation.coordinate[1].toFixed(6)
-            }}
-          </dd>
+          <dd>{{ selectedStation.coordinate[1].toFixed(6) }}</dd>
           <dt>経度</dt>
-          <dd>
-            {{
-              selectedStation.coordinate[0].toFixed(6)
-            }}
-          </dd>
+          <dd>{{ selectedStation.coordinate[0].toFixed(6) }}</dd>
         </dl>
-        <div class="station-route-actions">
-        <button
-          type="button"
-          class="station-route-button station-route-button--start"
-          @click="setRouteStart(selectedStation.station.id)"
-        >
-          起点に設定
-        </button>
-        <button
-          type="button"
-          class="station-route-button station-route-button--end"
-          @click="setRouteEnd(selectedStation.station.id)"
-        >
-          終点に設定
-        </button>
-        <button
-          type="button"
-          class="station-route-button station-route-button--via"
-          @click="appendRouteVia(selectedStation.station.id)"
-        >
-          経由駅に追加
-        </button>
-      </div>
-      </div>
-    </aside>
+        <div v-if="editorMode === 'route'" class="station-route-actions">
+          <button
+            type="button"
+            class="station-route-button station-route-button--start"
+            @click="setRouteStart(selectedStation.station.id)"
+          >
+            起点に設定
+          </button>
+          <button
+            type="button"
+            class="station-route-button station-route-button--end"
+            @click="setRouteEnd(selectedStation.station.id)"
+          >
+            終点に設定
+          </button>
+          <button
+            type="button"
+            class="station-route-button station-route-button--via"
+            @click="appendRouteVia(selectedStation.station.id)"
+          >
+            経由駅に追加
+          </button>
+        </div>
+      </template>
+      <template v-if="editorMode === 'station'">
+        <template v-if="stationTool === 'place'">
+          <div v-if="!selectedStation" class="station-editor-global-status">
+            <strong>仮設置中：{{ draftStationIds.size }}駅</strong>
+            <span>線路上をクリックして駅を追加</span>
+          </div>
+          <div class="station-route-actions">
+            <button
+              type="button"
+              class="station-route-button station-route-button--start"
+              :disabled="
+                draftStationIds.size === 0 ||
+                (selectedStation !== null && !stationNameInput.trim())
+              "
+              @click="resolveStationPlacement(true)"
+            >
+              {{
+                selectedStation
+                  ? "この駅の仮設置を確定する"
+                  : "すべての仮設置を確定する"
+              }}
+            </button>
+            <button
+              type="button"
+              class="station-route-button station-route-button--end"
+              :disabled="draftStationIds.size === 0"
+              @click="resolveStationPlacement(false)"
+            >
+              {{
+                selectedStation
+                  ? "この駅の仮設置をキャンセルする"
+                  : "すべての仮設置をキャンセルする"
+              }}
+            </button>
+          </div>
+        </template>
+        <template v-else-if="stationTool === 'delete'">
+          <div v-if="!selectedStation" class="station-editor-global-status">
+            <strong>仮削除中：{{ pendingDeletionIds.size }}駅</strong>
+            <span>削除する駅をクリック</span>
+          </div>
+          <div class="station-route-actions">
+            <button
+              type="button"
+              class="station-route-button station-route-button--end"
+              :disabled="pendingDeletionIds.size === 0"
+              @click="resolveStationDeletion(true)"
+            >
+              {{
+                selectedStation
+                  ? "この駅の仮削除を確定する"
+                  : "すべての仮削除を確定する"
+              }}
+            </button>
+            <button
+              type="button"
+              class="station-route-button station-route-button--neutral"
+              :disabled="pendingDeletionIds.size === 0"
+              @click="resolveStationDeletion(false)"
+            >
+              {{
+                selectedStation
+                  ? "この駅の仮削除をキャンセルする"
+                  : "すべての仮削除をキャンセルする"
+              }}
+            </button>
+          </div>
+        </template>
+      </template>
+    </div>
+  </aside>
   </main>
 </template>
