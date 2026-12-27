@@ -8,6 +8,7 @@ import type {
   RailwayEditState,
   RailwayStation,
   RailwayStatus,
+  RailwayRouteResult,
   SegmentId,
 } from "../src/domain/railway/types.js";
 
@@ -91,5 +92,45 @@ export function createRailwayMapData(
     index,
     railway,
     stations,
+  };
+}
+
+/**
+ * 経路探索結果を描画用GeoJSONへ変換する。
+ */
+export function createRouteGeoJSON(
+  result: RailwayRouteResult | null,
+): FeatureCollection<LineString> {
+  if (
+    result === null ||
+    result.coordinates.length < 2
+  ) {
+    return {
+      type: "FeatureCollection",
+      features: [],
+    };
+  }
+
+  return {
+    type: "FeatureCollection",
+
+    features: [
+      {
+        type: "Feature",
+
+        properties: {},
+
+        geometry: {
+          type: "LineString",
+
+          coordinates: result.coordinates.map(
+            ([longitude, latitude]) => [
+              longitude,
+              latitude,
+            ],
+          ),
+        },
+      },
+    ],
   };
 }

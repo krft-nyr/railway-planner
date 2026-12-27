@@ -269,3 +269,341 @@ button {
 
   border-color: #fecaca;
 }
+
+/* 経路設定駅のマーカー */
+
+.station-marker--route-start {
+  background: #16a34a;
+  border-color: #ffffff;
+}
+
+.station-marker--route-end {
+  background: #dc2626;
+  border-color: #ffffff;
+}
+
+.station-marker--route-via {
+  background: #d97706;
+  border-color: #ffffff;
+}
+
+.station-marker--route-start.station-marker--route-end {
+  background: linear-gradient(
+    90deg,
+    #16a34a 50%,
+    #dc2626 50%
+  );
+}
+
+
+/* 経路設定ペイン */
+
+.route-panel {
+  position: absolute;
+
+  top: 16px;
+  left: 56px;
+
+  z-index: 20;
+
+  width: 290px;
+
+  max-width: calc(100% - 72px);
+  max-height: calc(100% - 64px);
+
+  overflow-y: auto;
+
+  background: #ffffff;
+
+  border: 1px solid #dbe2ea;
+  border-radius: 8px;
+
+  box-shadow:
+    0 4px 16px #0f172a26;
+}
+
+
+.route-panel__header {
+  padding: 14px 16px;
+
+  border-bottom: 1px solid #e2e8f0;
+}
+
+
+.route-panel__header h2 {
+  margin: 0;
+
+  font-size: 15px;
+}
+
+
+.route-panel__body {
+  padding: 16px;
+}
+
+
+/* 起点・経由駅・終点 */
+
+.route-waypoint {
+  display: flex;
+
+  align-items: center;
+
+  gap: 10px;
+
+  min-height: 52px;
+
+  padding: 6px 0;
+}
+
+
+.route-point {
+  flex: 0 0 12px;
+
+  width: 12px;
+  height: 12px;
+
+  border-radius: 50%;
+}
+
+
+.route-point--start {
+  background: #16a34a;
+}
+
+
+.route-point--via {
+  background: #d97706;
+}
+
+
+.route-point--end {
+  background: #dc2626;
+}
+
+
+.route-waypoint__content {
+  flex: 1;
+
+  min-width: 0;
+}
+
+
+.route-waypoint__role {
+  color: #64748b;
+
+  font-size: 11px;
+}
+
+
+.route-waypoint__name {
+  margin-top: 3px;
+
+  font-size: 14px;
+  font-weight: 600;
+
+  overflow-wrap: anywhere;
+}
+
+
+.route-waypoint__actions {
+  display: flex;
+
+  gap: 2px;
+}
+
+
+.route-icon-button {
+  width: 24px;
+  height: 26px;
+
+  padding: 0;
+
+  background: transparent;
+
+  border: none;
+  border-radius: 4px;
+
+  color: #64748b;
+
+  cursor: pointer;
+}
+
+
+.route-icon-button:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+
+.route-icon-button:disabled {
+  opacity: 0.3;
+
+  cursor: default;
+}
+
+
+/* 経路計算結果 */
+
+.route-summary {
+  display: flex;
+
+  flex-direction: column;
+
+  gap: 6px;
+
+  margin-top: 12px;
+
+  padding: 16px 0;
+
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+
+.route-summary__label {
+  font-size: 12px;
+
+  color: #64748b;
+}
+
+
+.route-summary__distance {
+  font-size: 24px;
+
+  font-variant-numeric: tabular-nums;
+}
+
+
+.route-summary__error {
+  font-size: 13px;
+
+  color: #dc2626;
+}
+
+
+.route-summary__hint {
+  font-size: 12px;
+
+  color: #64748b;
+}
+
+
+.route-panel__actions {
+  display: flex;
+
+  gap: 8px;
+
+  margin-top: 12px;
+}
+
+
+.route-action-button {
+  flex: 1;
+
+  padding: 8px;
+
+  font-size: 12px;
+
+  background: #ffffff;
+
+  color: #475569;
+
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+
+  cursor: pointer;
+}
+
+
+.route-action-button:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+
+.route-action-button:disabled {
+  opacity: 0.4;
+
+  cursor: default;
+}
+
+
+/* 駅情報ペインの経路指定ボタン */
+
+.station-route-actions {
+  display: flex;
+
+  flex-direction: column;
+
+  gap: 8px;
+
+  margin-top: 16px;
+
+  padding-top: 16px;
+
+  border-top: 1px solid #e2e8f0;
+}
+
+
+.station-route-button {
+  width: 100%;
+
+  padding: 10px 12px;
+
+  background: #ffffff;
+
+  border: 1px solid currentColor;
+  border-radius: 5px;
+
+  font-weight: 500;
+  font-size: 13px;
+
+  cursor: pointer;
+}
+
+
+.station-route-button--start {
+  color: #15803d;
+}
+
+
+.station-route-button--start:hover {
+  background: #f0fdf4;
+}
+
+
+.station-route-button--end {
+  color: #dc2626;
+}
+
+
+.station-route-button--end:hover {
+  background: #fef2f2;
+}
+
+
+.station-route-button--via {
+  color: #b45309;
+}
+
+
+.station-route-button--via:hover {
+  background: #fffbeb;
+}
+
+
+/* 狭い画面でのペインの重なりを防ぐ */
+
+@media (max-width: 700px) {
+  .route-panel {
+    max-height: 40vh;
+  }
+
+  .station-panel {
+    top: auto;
+    bottom: 48px;
+
+    max-height: 45vh;
+
+    overflow-y: auto;
+  }
+}

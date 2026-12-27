@@ -5,6 +5,7 @@ import {
   onBeforeUnmount,
   ref,
   shallowRef,
+  watch,
 } from "vue";
 
 import {
@@ -14,6 +15,10 @@ import {
   NavigationControl,
   ScaleControl,
   AttributionControl,
+} from "maplibre-gl";
+
+import type {
+  GeoJSONSource,
 } from "maplibre-gl";
 
 import type {
@@ -28,7 +33,18 @@ import type {
 
 import {
   createRailwayMapData,
+  createRouteGeoJSON,
 } from "./railwayMapData.js";
+
+import {
+  createEmptyRouteSelection,
+  resolveRouteSelection,
+} from "../src/domain/railway/routeSelection.js";
+
+import type {
+  RailwayRouteSelection,
+  RailwayRouteResolution,
+} from "../src/domain/railway/routeSelection.js";
 
 import railwayDataUrl
   from "../data/logical/sakhalin-core.json?url";
@@ -54,6 +70,215 @@ let map: MapLibreMap | null = null;
 
 const markers = new Map<StationId, Marker>();
 
+/**
+ * 現在編集中の経路。
+ */
+const routeSelection = ref<RailwayRouteSelection>(
+  createEmptyRouteSelection(),
+);
+
+
+/**
+ * 経路探索結果。
+ *
+ * 起点・終点・経由駅が変更されると
+ * 自動的に再計算される。
+ */
+const routeResolution =
+  computed<RailwayRouteResolution>(() => {
+
+    const data = mapData.value;
+
+    if (data === null) {
+      return {
+        status: "incomplete",
+      };
+    }
+
+    return resolveRouteSelection(
+      data.index,
+
+      data.stations.map(
+        (entry) => entry.station,
+      ),
+
+      routeSelection.value,
+    );
+  });
+
+
+/**
+ * 駅IDから駅名を取得する。
+ */
+function stationName(
+  stationId: StationId | null,
+): string {
+  if (stationId === null) {
+    return "未指定";
+  }
+
+  return (
+    mapData.value?.stations.find(
+      ({ station }) =>
+        station.id === stationId,
+    )?.station.name ?? "不明な駅"
+  );
+}
+
+
+/**
+ * 起点を設定する。
+ */
+function setRouteStart(
+  stationId: StationId | null,
+): void {
+  routeSelection.value = {
+    ...routeSelection.value,
+
+    startStationId: stationId,
+  };
+}
+
+
+/**
+ * 終点を設定する。
+ */
+function setRouteEnd(
+  stationId: StationId | null,
+): void {
+  routeSelection.value = {
+    ...routeSelection.value,
+
+    endStationId: stationId,
+  };
+}
+
+
+/**
+ * 経由駅を追加する。
+ */
+function appendRouteVia(
+  stationId: StationId,
+): void {
+  routeSelection.value = {
+    ...routeSelection.value,
+
+    viaStationIds: [
+      ...routeSelection.value.viaStationIds,
+      stationId,
+    ],
+  };
+}
+
+
+/**
+ * 経由駅を指定位置から削除する。
+ */
+function removeRouteVia(
+  index: number,
+): void {
+  routeSelection.value = {
+    ...routeSelection.value,
+
+    viaStationIds:
+      routeSelection.value.viaStationIds.filter(
+        (_, i) => i !== index,
+      ),
+  };
+}
+
+
+/**
+ * 経由駅の順番を変更する。
+ */
+function moveRouteVia(
+  index: number,
+  direction: -1 | 1,
+): void {
+  const stations = [
+    ...routeSelection.value.viaStationIds,
+  ];
+
+  const targetIndex = index + direction;
+
+  if (
+    index < 0 ||
+    index >= stations.length ||
+    targetIndex < 0 ||
+    targetIndex >= stations.length
+  ) {
+    return;
+  }
+
+  [
+    stations[index],
+    stations[targetIndex],
+  ] = [
+    stations[targetIndex],
+    stations[index],
+  ];
+
+  routeSelection.value = {
+    ...routeSelection.value,
+
+    viaStationIds: stations,
+  };
+}
+
+
+/**
+ * 経路の方向を反転する。
+ */
+function reverseRouteSelection(): void {
+  const selection = routeSelection.value;
+
+  routeSelection.value = {
+    startStationId:
+      selection.endStationId,
+
+    endStationId:
+      selection.startStationId,
+
+    viaStationIds: [
+      ...selection.viaStationIds,
+    ].reverse(),
+  };
+}
+
+
+/**
+ * 経路設定をリセットする。
+ */
+function resetRouteSelection(): void {
+  routeSelection.value =
+    createEmptyRouteSelection();
+}
+
+
+/**
+ * MapLibreの経路描画を更新する。
+ */
+function updateRouteLayer(
+  targetMap: MapLibreMap | null = map,
+): void {
+  const source = targetMap?.getSource(
+    "selected-route",
+  ) as GeoJSONSource | undefined;
+
+  if (!source) {
+    return;
+  }
+
+  const resolution = routeResolution.value;
+
+  source.setData(
+    createRouteGeoJSON(
+      resolution.status === "ready"
+        ? resolution.result
+        : null,
+    ),
+  );
+}
 
 /**
  * 現在選択されている駅。
@@ -69,21 +294,44 @@ const selectedStation = computed(() => {
 
 
 /**
- * 駅の選択状態を更新する。
+ * 駅マーカーの表示状態を更新する。
  */
-function selectStation(
-  stationId: StationId | null,
-): void {
-  selectedStationId.value = stationId;
+function refreshMarkerStyles(): void {
+  const route = routeSelection.value;
 
   for (const [id, marker] of markers) {
     const element = marker.getElement();
 
-    const selected = id === stationId;
+    const selected =
+      id === selectedStationId.value;
+
+    const isStart =
+      id === route.startStationId;
+
+    const isEnd =
+      id === route.endStationId;
+
+    const isVia =
+      route.viaStationIds.includes(id);
 
     element.classList.toggle(
       "station-marker--selected",
       selected,
+    );
+
+    element.classList.toggle(
+      "station-marker--route-start",
+      isStart,
+    );
+
+    element.classList.toggle(
+      "station-marker--route-end",
+      isEnd,
+    );
+
+    element.classList.toggle(
+      "station-marker--route-via",
+      isVia,
     );
 
     element.setAttribute(
@@ -93,8 +341,22 @@ function selectStation(
 
     element.style.zIndex = selected
       ? "10"
-      : "";
+      : isStart || isEnd || isVia
+        ? "5"
+        : "";
   }
+}
+
+
+/**
+ * 駅の選択状態を更新する。
+ */
+function selectStation(
+  stationId: StationId | null,
+): void {
+  selectedStationId.value = stationId;
+
+  refreshMarkerStyles();
 }
 
 
@@ -252,6 +514,12 @@ function initializeMap(
           attribution:
             '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
         },
+
+        "selected-route": {
+          type: "geojson",
+
+          data: createRouteGeoJSON(null),
+        },
       },
 
       layers: [
@@ -328,6 +596,35 @@ function initializeMap(
             ],
           },
         },
+
+        {
+          id: "selected-route",
+
+          type: "line",
+
+          source: "selected-route",
+
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+
+          paint: {
+            "line-color": "#2563eb",
+
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+
+              4, 2.5,
+
+              10, 4.5,
+
+              18, 7,
+            ],
+          },
+        },
       ],
     },
   });
@@ -352,6 +649,10 @@ function initializeMap(
     }),
     "bottom-right",
   );
+
+  instance.once("load", () => {
+    updateRouteLayer(instance);
+  });
 
   instance.on("click", () => {
     selectStation(null);
@@ -426,6 +727,27 @@ async function initialize(): Promise<void> {
   }
 }
 
+/**
+ * 経路設定が変更されたらマーカーを更新する。
+ */
+watch(
+  routeSelection,
+  () => {
+    refreshMarkerStyles();
+  },
+);
+
+
+/**
+ * 経路探索結果が変更されたら
+ * 地図上の経路を更新する。
+ */
+watch(
+  routeResolution,
+  () => {
+    updateRouteLayer();
+  },
+);
 
 onMounted(() => {
   void initialize();
@@ -469,6 +791,204 @@ onBeforeUnmount(() => {
     >
       {{ errorMessage }}
     </div>
+
+    <aside
+      v-if="mapData"
+      class="route-panel"
+    >
+      <header class="route-panel__header">
+        <h2>経路設定</h2>
+      </header>
+
+      <div class="route-panel__body">
+
+        <div class="route-waypoint">
+
+          <span class="route-point route-point--start">
+          </span>
+
+          <div class="route-waypoint__content">
+
+            <span class="route-waypoint__role">
+              起点
+            </span>
+
+            <div class="route-waypoint__name">
+              {{ stationName(routeSelection.startStationId) }}
+            </div>
+
+          </div>
+
+          <button
+            v-if="routeSelection.startStationId !== null"
+            type="button"
+            class="route-icon-button"
+            aria-label="起点を解除"
+            @click="setRouteStart(null)"
+          >
+            ×
+          </button>
+
+        </div>
+
+
+        <div
+          v-for="(stationId, index) in routeSelection.viaStationIds"
+          :key="`${stationId}-${index}`"
+          class="route-waypoint"
+        >
+
+          <span class="route-point route-point--via">
+          </span>
+
+          <div class="route-waypoint__content">
+
+            <span class="route-waypoint__role">
+              経由駅 {{ index + 1 }}
+            </span>
+
+            <div class="route-waypoint__name">
+              {{ stationName(stationId) }}
+            </div>
+
+          </div>
+
+          <div class="route-waypoint__actions">
+
+            <button
+              type="button"
+              class="route-icon-button"
+              aria-label="経由駅を上に移動"
+              :disabled="index === 0"
+              @click="moveRouteVia(index, -1)"
+            >
+              ↑
+            </button>
+
+            <button
+              type="button"
+              class="route-icon-button"
+              aria-label="経由駅を下に移動"
+              :disabled="
+                index === routeSelection.viaStationIds.length - 1
+              "
+              @click="moveRouteVia(index, 1)"
+            >
+              ↓
+            </button>
+
+            <button
+              type="button"
+              class="route-icon-button"
+              aria-label="経由駅を解除"
+              @click="removeRouteVia(index)"
+            >
+              ×
+            </button>
+
+          </div>
+
+        </div>
+
+
+        <div class="route-waypoint">
+
+          <span class="route-point route-point--end">
+          </span>
+
+          <div class="route-waypoint__content">
+
+            <span class="route-waypoint__role">
+              終点
+            </span>
+
+            <div class="route-waypoint__name">
+              {{ stationName(routeSelection.endStationId) }}
+            </div>
+
+          </div>
+
+          <button
+            v-if="routeSelection.endStationId !== null"
+            type="button"
+            class="route-icon-button"
+            aria-label="終点を解除"
+            @click="setRouteEnd(null)"
+          >
+            ×
+          </button>
+
+        </div>
+
+
+        <div
+          class="route-summary"
+          aria-live="polite"
+        >
+
+          <template v-if="routeResolution.status === 'ready'">
+
+            <span class="route-summary__label">
+              総距離
+            </span>
+
+            <strong class="route-summary__distance">
+              {{
+                (routeResolution.result.distanceM / 1000)
+                  .toFixed(3)
+              }} km
+            </strong>
+
+          </template>
+
+          <span
+            v-else-if="routeResolution.status === 'unreachable'"
+            class="route-summary__error"
+          >
+            接続可能な経路が見つかりません。
+          </span>
+
+          <span
+            v-else-if="routeResolution.status === 'invalid'"
+            class="route-summary__error"
+          >
+            指定した駅が存在しません。
+          </span>
+
+          <span
+            v-else
+            class="route-summary__hint"
+          >
+            地図上の駅をクリックして起終点を指定
+          </span>
+
+        </div>
+
+
+        <div class="route-panel__actions">
+
+          <button
+            type="button"
+            class="route-action-button"
+            :disabled="routeResolution.status !== 'ready'"
+            @click="reverseRouteSelection"
+          >
+            起終点を反転
+          </button>
+
+          <button
+            type="button"
+            class="route-action-button"
+            @click="resetRouteSelection"
+          >
+            リセット
+          </button>
+
+        </div>
+
+      </div>
+
+    </aside>
 
     <aside
       v-if="selectedStation"
@@ -526,6 +1046,34 @@ onBeforeUnmount(() => {
           </dd>
 
         </dl>
+
+        <div class="station-route-actions">
+
+        <button
+          type="button"
+          class="station-route-button station-route-button--start"
+          @click="setRouteStart(selectedStation.station.id)"
+        >
+          起点に設定
+        </button>
+
+        <button
+          type="button"
+          class="station-route-button station-route-button--end"
+          @click="setRouteEnd(selectedStation.station.id)"
+        >
+          終点に設定
+        </button>
+
+        <button
+          type="button"
+          class="station-route-button station-route-button--via"
+          @click="appendRouteVia(selectedStation.station.id)"
+        >
+          経由駅に追加
+        </button>
+
+      </div>
 
       </div>
 
