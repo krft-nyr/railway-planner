@@ -42,6 +42,14 @@ import type {
   RailwayRouteResolution,
 } from "../src/domain/railway/routeSelection.js";
 
+import {
+  collectRouteStations,
+} from "../src/domain/railway/routeStations.js";
+
+import type {
+  RailwayRouteStation,
+} from "../src/domain/railway/types.js";
+
 import railwayDataUrl
   from "../data/logical/sakhalin-core.json?url";
 
@@ -73,7 +81,6 @@ const routeSelection = ref<RailwayRouteSelection>(
   createEmptyRouteSelection(),
 );
 
-
 /**
  * 経路探索結果。
  *
@@ -102,6 +109,35 @@ const routeResolution =
     );
   });
 
+/**
+ * 経路上の全駅と距離情報。
+ *
+ * 経路探索結果が変更された場合に
+ * 自動的に再計算される。
+ */
+const routeStations =
+  computed<RailwayRouteStation[]>(() => {
+    const data = mapData.value;
+
+    const resolution = routeResolution.value;
+
+    if (
+      data === null ||
+      resolution.status !== "ready"
+    ) {
+      return [];
+    }
+
+    return collectRouteStations(
+      data.index,
+
+      data.stations.map(
+        ({ station }) => station,
+      ),
+
+      resolution.result,
+    );
+  });
 
 /**
  * 駅IDから駅名を取得する。
@@ -121,7 +157,6 @@ function stationName(
   );
 }
 
-
 /**
  * 起点を設定する。
  */
@@ -135,7 +170,6 @@ function setRouteStart(
   };
 }
 
-
 /**
  * 終点を設定する。
  */
@@ -148,7 +182,6 @@ function setRouteEnd(
     endStationId: stationId,
   };
 }
-
 
 /**
  * 経由駅を追加する。
@@ -166,7 +199,6 @@ function appendRouteVia(
   };
 }
 
-
 /**
  * 経由駅を指定位置から削除する。
  */
@@ -182,7 +214,6 @@ function removeRouteVia(
       ),
   };
 }
-
 
 /**
  * 経由駅の順番を変更する。
@@ -221,7 +252,6 @@ function moveRouteVia(
   };
 }
 
-
 /**
  * 経路の方向を反転する。
  */
@@ -241,7 +271,6 @@ function reverseRouteSelection(): void {
   };
 }
 
-
 /**
  * 経路設定をリセットする。
  */
@@ -249,7 +278,6 @@ function resetRouteSelection(): void {
   routeSelection.value =
     createEmptyRouteSelection();
 }
-
 
 /**
  * MapLibreの経路描画を更新する。
@@ -289,25 +317,21 @@ function updateRouteLayer(
   });
 
   // 以前の経路Layerを削除する。
-
   if (targetMap.getLayer("selected-route")) {
     targetMap.removeLayer("selected-route");
   }
 
   // Layerを削除してからSourceを削除する。
-
   if (targetMap.getSource("selected-route")) {
     targetMap.removeSource("selected-route");
   }
 
   // 経路が存在しない場合は描画しない。
-
   if (geojson.features.length === 0) {
     return;
   }
 
   // 実際の経路データを含むSourceを生成する。
-
   targetMap.addSource("selected-route", {
     type: "geojson",
 
@@ -315,7 +339,6 @@ function updateRouteLayer(
   });
 
   // 最上位に経路Layerを追加する。
-
   targetMap.addLayer({
     id: "selected-route",
 
@@ -361,7 +384,6 @@ const selectedStation = computed(() => {
     ) ?? null
   );
 });
-
 
 /**
  * 駅マーカーの表示状態を更新する。
@@ -417,7 +439,6 @@ function refreshMarkerStyles(): void {
   }
 }
 
-
 /**
  * 駅の選択状態を更新する。
  */
@@ -428,7 +449,6 @@ function selectStation(
 
   refreshMarkerStyles();
 }
-
 
 /**
  * 駅マーカーを生成する。
@@ -477,7 +497,6 @@ function createStationMarker(
   }).setLngLat(coordinate);
 }
 
-
 /**
  * 全駅のマーカーを描画する。
  */
@@ -504,7 +523,6 @@ function renderStations(
 
   selectStation(selectedStationId.value);
 }
-
 
 /**
  * 鉄道ネットワーク全体が収まる範囲に移動する。
@@ -535,7 +553,6 @@ function fitRailwayBounds(
     });
   }
 }
-
 
 /**
  * MapLibreを初期化する。
@@ -703,7 +720,6 @@ function initializeMap(
   return instance;
 }
 
-
 /**
  * データの読み込みと初期描画。
  */
@@ -772,7 +788,6 @@ watch(
   },
 );
 
-
 /**
  * 経路探索結果が変更されたら
  * 地図上の経路を更新する。
@@ -804,29 +819,24 @@ onBeforeUnmount(() => {
 });
 </script>
 
-
 <template>
   <main class="railway-planner">
-
     <div
       ref="mapContainer"
       class="map-container"
     ></div>
-
     <div
       v-if="loading"
       class="map-message"
     >
       鉄道ネットワークを読み込み中……
     </div>
-
     <div
       v-if="errorMessage"
       class="map-message map-message--error"
     >
       {{ errorMessage }}
     </div>
-
     <aside
       v-if="mapData"
       class="route-panel"
@@ -834,26 +844,18 @@ onBeforeUnmount(() => {
       <header class="route-panel__header">
         <h2>経路設定</h2>
       </header>
-
       <div class="route-panel__body">
-
         <div class="route-waypoint">
-
           <span class="route-point route-point--start">
           </span>
-
           <div class="route-waypoint__content">
-
             <span class="route-waypoint__role">
               起点
             </span>
-
             <div class="route-waypoint__name">
               {{ stationName(routeSelection.startStationId) }}
             </div>
-
           </div>
-
           <button
             v-if="routeSelection.startStationId !== null"
             type="button"
@@ -863,33 +865,23 @@ onBeforeUnmount(() => {
           >
             ×
           </button>
-
         </div>
-
-
         <div
           v-for="(stationId, index) in routeSelection.viaStationIds"
           :key="`${stationId}-${index}`"
           class="route-waypoint"
         >
-
           <span class="route-point route-point--via">
           </span>
-
           <div class="route-waypoint__content">
-
             <span class="route-waypoint__role">
               経由駅 {{ index + 1 }}
             </span>
-
             <div class="route-waypoint__name">
               {{ stationName(stationId) }}
             </div>
-
           </div>
-
           <div class="route-waypoint__actions">
-
             <button
               type="button"
               class="route-icon-button"
@@ -899,7 +891,6 @@ onBeforeUnmount(() => {
             >
               ↑
             </button>
-
             <button
               type="button"
               class="route-icon-button"
@@ -911,7 +902,6 @@ onBeforeUnmount(() => {
             >
               ↓
             </button>
-
             <button
               type="button"
               class="route-icon-button"
@@ -920,29 +910,20 @@ onBeforeUnmount(() => {
             >
               ×
             </button>
-
           </div>
-
         </div>
 
-
         <div class="route-waypoint">
-
           <span class="route-point route-point--end">
           </span>
-
           <div class="route-waypoint__content">
-
             <span class="route-waypoint__role">
               終点
             </span>
-
             <div class="route-waypoint__name">
               {{ stationName(routeSelection.endStationId) }}
             </div>
-
           </div>
-
           <button
             v-if="routeSelection.endStationId !== null"
             type="button"
@@ -952,54 +933,41 @@ onBeforeUnmount(() => {
           >
             ×
           </button>
-
         </div>
-
-
         <div
           class="route-summary"
           aria-live="polite"
         >
-
           <template v-if="routeResolution.status === 'ready'">
-
             <span class="route-summary__label">
               総距離
             </span>
-
             <strong class="route-summary__distance">
               {{
                 (routeResolution.result.distanceM / 1000)
                   .toFixed(3)
               }} km
             </strong>
-
           </template>
-
           <span
             v-else-if="routeResolution.status === 'unreachable'"
             class="route-summary__error"
           >
             接続可能な経路が見つかりません。
           </span>
-
           <span
             v-else-if="routeResolution.status === 'invalid'"
             class="route-summary__error"
           >
             指定した駅が存在しません。
           </span>
-
           <span
             v-else
             class="route-summary__hint"
           >
             地図上の駅をクリックして起終点を指定
           </span>
-
         </div>
-
-
         <div class="route-panel__actions">
 
           <button
@@ -1020,19 +988,82 @@ onBeforeUnmount(() => {
           </button>
 
         </div>
+        <section
+          v-if="routeResolution.status === 'ready'"
+          class="route-stations"
+        >
+          <header class="route-stations__header">
+            <h3>経路上の駅</h3>
+            <span class="route-stations__count">
+              {{ routeStations.length }} 駅
+            </span>
+          </header>
+          <table class="route-stations__table">
+            <thead>
+              <tr>
+                <th>駅名</th>
+                <th>駅間 km</th>
+                <th>累積 km</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="(entry, index) in routeStations"
+                :key="`${entry.station.id}-${index}`"
+                :class="{
+                  'route-stations__row--selected':
+                    selectedStationId === entry.station.id,
+                }"
+              >
+                <td>
+                  <button
+                    type="button"
+                    class="route-stations__station"
+                    @click="selectStation(entry.station.id)"
+                  >
+                    <span
+                      class="route-stations__point"
+                      :class="{
+                        'route-stations__point--start':
+                          index === 0,
 
+                        'route-stations__point--end':
+                          index === routeStations.length - 1,
+                      }"
+                    ></span>
+                    <span>
+                      {{ entry.station.name }}
+                    </span>
+                  </button>
+                </td>
+                <td>
+                  {{
+                    entry.distanceFromPreviousM === null
+                      ? "—"
+                      : (
+                          entry.distanceFromPreviousM / 1000
+                        ).toFixed(3)
+                  }}
+                </td>
+                <td>
+                  {{
+                    (
+                      entry.cumulativeDistanceM / 1000
+                    ).toFixed(3)
+                  }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
       </div>
-
     </aside>
-
     <aside
       v-if="selectedStation"
       class="station-panel"
     >
       <header class="station-panel__header">
-
         <h2>駅情報</h2>
-
         <button
           class="station-panel__close"
           type="button"
@@ -1041,19 +1072,13 @@ onBeforeUnmount(() => {
         >
           ×
         </button>
-
       </header>
-
       <div class="station-panel__body">
-
         <h3 class="station-panel__name">
           {{ selectedStation.station.name }}
         </h3>
-
         <dl class="station-info">
-
           <dt>設置状態</dt>
-
           <dd>
             {{
               selectedStation.station.placement === "existing"
@@ -1063,27 +1088,20 @@ onBeforeUnmount(() => {
                   : "新設駅"
             }}
           </dd>
-
           <dt>緯度</dt>
-
           <dd>
             {{
               selectedStation.coordinate[1].toFixed(6)
             }}
           </dd>
-
           <dt>経度</dt>
-
           <dd>
             {{
               selectedStation.coordinate[0].toFixed(6)
             }}
           </dd>
-
         </dl>
-
         <div class="station-route-actions">
-
         <button
           type="button"
           class="station-route-button station-route-button--start"
@@ -1091,7 +1109,6 @@ onBeforeUnmount(() => {
         >
           起点に設定
         </button>
-
         <button
           type="button"
           class="station-route-button station-route-button--end"
@@ -1099,7 +1116,6 @@ onBeforeUnmount(() => {
         >
           終点に設定
         </button>
-
         <button
           type="button"
           class="station-route-button station-route-button--via"
@@ -1107,12 +1123,8 @@ onBeforeUnmount(() => {
         >
           経由駅に追加
         </button>
-
       </div>
-
       </div>
-
     </aside>
-
   </main>
 </template>

@@ -178,6 +178,27 @@ export interface RailwayRouteResult {
 }
 
 /**
+ * 経路上における駅と距離情報。
+ *
+ * 同一駅を複数回通過する場合、
+ * それぞれを独立した通過として扱う。
+ */
+export interface RailwayRouteStation {
+  station: RailwayStation;
+
+  /**
+   * 経路起点からの累積距離。
+   */
+  cumulativeDistanceM: number;
+
+  /**
+   * 直前の駅からの距離。
+   * 先頭駅の場合はnull。
+   */
+  distanceFromPreviousM: number | null;
+}
+
+/**
  * 鉄道ネットワークの編集対象となる状態。
  *
  * 将来的にはProjectの一部として扱う。
