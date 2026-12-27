@@ -677,6 +677,57 @@ function redoStationChange(): void {
 }
 
 /**
+ * 駅編集用のキーボードショートカットを処理する。
+ */
+function handleEditorKeyDown(event: KeyboardEvent): void {
+  if (
+    editorMode.value !== "station" ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    !event.ctrlKey ||
+    event.altKey ||
+    event.metaKey
+  ) {
+    return;
+  }
+
+  // テキスト入力中はブラウザ標準のUndo/Redoを優先する。
+  const target = event.target;
+
+  if (
+    target instanceof HTMLElement &&
+    (
+      target.isContentEditable ||
+      target.closest("input, textarea, select")
+    )
+  ) {
+    return;
+  }
+
+  const key = event.key.toLowerCase();
+  const isUndo = key === "z" && !event.shiftKey;
+  const isRedo =
+    (key === "y" && !event.shiftKey) ||
+    (key === "z" && event.shiftKey);
+
+  if (!isUndo && !isRedo) {
+    return;
+  }
+
+  event.preventDefault();
+
+  if (event.repeat) {
+    return;
+  }
+
+  if (isUndo && canUndoStationEdit.value) {
+    undoStationChange();
+  } else if (isRedo && canRedoStationEdit.value) {
+    redoStationChange();
+  }
+}
+
+/**
  * 駅マーカーがクリックされた場合の処理。
  */
 function handleStationClick(stationId: StationId): void {
@@ -1164,11 +1215,12 @@ watch(
 );
 
 onMounted(() => {
+  window.addEventListener("keydown", handleEditorKeyDown);
   void initialize();
 });
 
-
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleEditorKeyDown);
   abortController.abort();
 
   for (const marker of markers.values()) {
@@ -1176,9 +1228,7 @@ onBeforeUnmount(() => {
   }
 
   markers.clear();
-
   map?.remove();
-
   map = null;
 });
 </script>
@@ -1471,24 +1521,6 @@ onBeforeUnmount(() => {
           <strong>仮削除中：{{ pendingDeletionIds.size }}駅</strong>
         </template>
         <span v-else>編集する駅を選択</span>
-      </div>
-      <div class="station-editor-history">
-        <button
-          type="button"
-          class="route-action-button"
-          :disabled="!canUndoStationEdit"
-          @click="undoStationChange"
-        >
-          Undo
-        </button>
-        <button
-          type="button"
-          class="route-action-button"
-          :disabled="!canRedoStationEdit"
-          @click="redoStationChange"
-        >
-          Redo
-        </button>
       </div>
     </div>
     </aside>
