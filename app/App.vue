@@ -65,6 +65,14 @@ import type {
   RailwayRouteStation,
 } from "../src/domain/railway/types.js";
 
+import {
+  createEmptyStationSelection,
+  updateStationSelection,
+  countStationIdentities,
+} from "./stationSelection.js";
+
+import type { StationSelection } from "./stationSelection.js";
+
 import railwayDataUrl
   from "../data/logical/sakhalin-core.json?url";
 
@@ -75,8 +83,16 @@ const mapData = shallowRef<RailwayMapData | null>(
   null,
 );
 
-const selectedStationId = ref<StationId | null>(
-  null,
+const stationSelection = ref<StationSelection>(
+  createEmptyStationSelection(),
+);
+
+const selectedStationId = computed(
+  () => stationSelection.value.primaryId,
+);
+
+const selectedStationIds = computed(
+  () => new Set(stationSelection.value.stationIds),
 );
 
 const loading = ref(true);
@@ -431,6 +447,18 @@ const selectedStation = computed(() => {
   );
 });
 
+const selectedStationEntries = computed(() =>
+  mapData.value?.stations.filter(
+    ({ station }) => selectedStationIds.value.has(station.id),
+  ) ?? [],
+);
+
+const selectedStationCount = computed(() =>
+  countStationIdentities(
+    selectedStationEntries.value.map(({ station }) => station),
+  ),
+);
+
 const stationPanelTitle = computed(() => {
   if (editorMode.value === "route") {
     return "駅情報";
@@ -442,6 +470,10 @@ const stationPanelTitle = computed(() => {
 
   if (stationTool.value === "delete") {
     return "駅編集（仮削除）";
+  }
+
+  if (selectedStationCount.value > 1) {
+    return "駅編集（複数選択）";
   }
 
   return "駅編集";
@@ -563,11 +595,7 @@ function syncStationHistory(
 
   cleanRouteSelection(data);
 
-  selectedStationId.value = data.stations.some(
-    ({ station }) => station.id === stationId,
-  )
-    ? stationId
-    : null;
+  selectStation(stationId);
 
   if (map) {
     renderStations(map, data);
@@ -602,7 +630,11 @@ function commitStationEdit(
 function saveStationName(): void {
   const stationId = selectedStationId.value;
 
-  if (stationId === null || !stationNameInput.value.trim()) {
+  if (
+    stationId === null ||
+    selectedStationCount.value > 1 ||
+    !stationNameInput.value.trim()
+  ) {
     return;
   }
 
@@ -612,7 +644,6 @@ function saveStationName(): void {
     name: stationNameInput.value,
   });
 }
-
 /**
  * 仮設置を確定・キャンセルする。
  * 駅未選択時はすべての仮設置駅を対象とする。
@@ -730,9 +761,12 @@ function handleEditorKeyDown(event: KeyboardEvent): void {
 /**
  * 駅マーカーがクリックされた場合の処理。
  */
-function handleStationClick(stationId: StationId): void {
+function handleStationClick(
+  stationId: StationId,
+  shiftKey = false,
+): void {
   if (editorMode.value === "route" || stationTool.value === "none") {
-    selectStation(stationId);
+    selectStation(stationId, shiftKey);
     return;
   }
 
@@ -767,7 +801,7 @@ function refreshMarkerStyles(): void {
   for (const [id, marker] of markers) {
     const element = marker.getElement();
 
-    const selected = id === selectedStationId.value;
+    const selected = selectedStationIds.value.has(id);
     const isStart = isRouteMode && id === route.startStationId;
     const isEnd = isRouteMode && id === route.endStationId;
     const isVia = isRouteMode && route.viaStationIds.includes(id);
@@ -797,8 +831,28 @@ function refreshMarkerStyles(): void {
  */
 function selectStation(
   stationId: StationId | null,
+  additive = false,
 ): void {
-  selectedStationId.value = stationId;
+  const stations = mapData.value?.stations.map(
+    ({ station }) => station,
+  ) ?? [];
+
+  const groupSelectionEnabled =
+    editorMode.value === "station" &&
+    stationTool.value === "none";
+
+  const mode = groupSelectionEnabled
+    ? additive
+      ? "toggle-group"
+      : "group"
+    : "single";
+
+  stationSelection.value = updateStationSelection(
+    stations,
+    stationSelection.value,
+    stationId,
+    mode,
+  );
 
   refreshMarkerStyles();
 }
@@ -837,7 +891,7 @@ function createStationMarker(
 
   element.addEventListener("click", (event) => {
     event.stopPropagation();
-    handleStationClick(station.id);
+    handleStationClick(station.id, event.shiftKey);
   });
 
   return new Marker({
@@ -870,7 +924,7 @@ function renderStations(
     );
   }
 
-  selectStation(selectedStationId.value);
+  refreshMarkerStyles();
 }
 
 /**
@@ -1520,7 +1574,10 @@ onBeforeUnmount(() => {
           <span>駅をクリックして仮削除</span>
           <strong>仮削除中：{{ pendingDeletionIds.size }}駅</strong>
         </template>
-        <span v-else>編集する駅を選択</span>
+        <template v-else>
+          <span>編集する駅を選択</span>
+          <span>Shift＋クリックで複数選択</span>
+        </template>
       </div>
     </div>
     </aside>
@@ -1538,13 +1595,34 @@ onBeforeUnmount(() => {
       </button>
     </header>
     <div class="station-panel__body">
-      <template v-if="selectedStation">
+      <template v-if="selectedStationCount > 1">
+        <div class="station-selection-summary">
+          {{ selectedStationCount }}駅選択中
+          （{{ selectedStationIds.size }}マーカー）
+        </div>
+        <ul class="station-selection-list">
+          <li
+            v-for="entry in selectedStationEntries"
+            :key="entry.station.id"
+            class="station-selection-item"
+          >
+            <strong>{{ entry.station.name }}</strong>
+            <span>
+              緯度 {{ entry.coordinate[1].toFixed(6) }} /
+              経度 {{ entry.coordinate[0].toFixed(6) }}
+            </span>
+          </li>
+        </ul>
+      </template>
+      <template v-else-if="selectedStation">
         <form
           v-if="editorMode === 'station' && stationTool !== 'delete'"
           class="station-name-form"
           @submit.prevent="saveStationName"
         >
-          <label for="station-name-input">駅名設定</label>
+          <label for="station-name-input">
+            {{ selectedStationIds.size > 1 ? "選択したマーカーの駅名" : "駅名設定" }}
+          </label>
           <input
             id="station-name-input"
             v-model="stationNameInput"
@@ -1582,6 +1660,10 @@ onBeforeUnmount(() => {
           <dd>{{ selectedStation.coordinate[1].toFixed(6) }}</dd>
           <dt>経度</dt>
           <dd>{{ selectedStation.coordinate[0].toFixed(6) }}</dd>
+          <template v-if="editorMode === 'station' && selectedStationIds.size > 1">
+            <dt>統合マーカー数</dt>
+            <dd>{{ selectedStationIds.size }}</dd>
+          </template>
         </dl>
         <div v-if="editorMode === 'route'" class="station-route-actions">
           <button
