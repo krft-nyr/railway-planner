@@ -889,6 +889,18 @@ function createStationMarker(
 
   element.appendChild(label);
 
+  // Shift＋クリックとMapLibreのBox Zoomの競合を防ぐ。
+  element.addEventListener("mousedown", (event) => {
+    if (
+      event.button === 0 &&
+      event.shiftKey &&
+      editorMode.value === "station" &&
+      stationTool.value === "none"
+    ) {
+      event.stopPropagation();
+    }
+  });
+
   element.addEventListener("click", (event) => {
     event.stopPropagation();
     handleStationClick(station.id, event.shiftKey);
