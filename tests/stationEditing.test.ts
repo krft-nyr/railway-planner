@@ -264,3 +264,139 @@ test("駅名変更をUndo/Redoできる", () => {
 
   assert.equal(history.present.data.stations[0].name, "改称後");
 });
+
+test("駅統合をUndo/Redoできる", () => {
+  const initial = createStationEditHistory(createState());
+
+  let history = applyStationEdit(initial, {
+    type: "merge-stations",
+    stationIds: ["existing-a", "existing-b"],
+    groupId: "group-1",
+    name: "統合駅",
+  });
+
+  assert.ok(
+    history.present.data.stations.every(
+      (station) => station.groupId === "group-1",
+    ),
+  );
+  assert.ok(
+    history.present.data.stations.every(
+      (station) => station.name === "統合駅",
+    ),
+  );
+  assert.equal(
+    history.present.data.network,
+    initial.present.data.network,
+  );
+
+  history = undoStationEdit(history);
+
+  assert.deepEqual(
+    history.present.data.stations,
+    initial.present.data.stations,
+  );
+
+  history = redoStationEdit(history);
+
+  assert.ok(
+    history.present.data.stations.every(
+      (station) => station.groupId === "group-1",
+    ),
+  );
+});
+
+test("駅分割をUndo/Redoできる", () => {
+  let history = createStationEditHistory(createState());
+
+  history = applyStationEdit(history, {
+    type: "merge-stations",
+    stationIds: ["existing-a", "existing-b"],
+    groupId: "group-1",
+  });
+
+  history = applyStationEdit(history, {
+    type: "split-station-group",
+    stationId: "existing-a",
+  });
+
+  assert.ok(
+    history.present.data.stations.every(
+      (station) => station.groupId === undefined,
+    ),
+  );
+
+  history = undoStationEdit(history);
+
+  assert.ok(
+    history.present.data.stations.every(
+      (station) => station.groupId === "group-1",
+    ),
+  );
+
+  history = redoStationEdit(history);
+
+  assert.ok(
+    history.present.data.stations.every(
+      (station) => station.groupId === undefined,
+    ),
+  );
+});
+
+test("統合駅の一部を削除してもUndoでグループを復元できる", () => {
+  let history = createStationEditHistory(createState());
+
+  history = applyStationEdit(history, {
+    type: "merge-stations",
+    stationIds: ["existing-a", "existing-b"],
+    groupId: "group-1",
+  });
+
+  history = applyStationEdit(history, {
+    type: "mark-deletion",
+    stationId: "existing-a",
+  });
+
+  assert.equal(
+    history.present.data.stations[1].groupId,
+    "group-1",
+  );
+
+  history = applyStationEdit(history, {
+    type: "resolve-deletion",
+    stationId: "existing-a",
+    confirm: true,
+  });
+
+  assert.equal(history.present.data.stations.length, 1);
+  assert.equal(
+    history.present.data.stations[0].groupId,
+    undefined,
+  );
+
+  history = undoStationEdit(history);
+
+  assert.equal(history.present.data.stations.length, 2);
+  assert.ok(
+    history.present.data.stations.every(
+      (station) => station.groupId === "group-1",
+    ),
+  );
+});
+
+test("仮削除中は駅を統合できない", () => {
+  let history = createStationEditHistory(createState());
+
+  history = applyStationEdit(history, {
+    type: "mark-deletion",
+    stationId: "existing-a",
+  });
+
+  const unchanged = applyStationEdit(history, {
+    type: "merge-stations",
+    stationIds: ["existing-a", "existing-b"],
+    groupId: "group-1",
+  });
+
+  assert.equal(unchanged, history);
+});

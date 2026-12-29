@@ -8,6 +8,8 @@ export type SegmentId = string;
 export type LineId = string;
 export type StationId = string;
 
+export type StationGroupId = string;
+
 export type RailwayStatus =
   | "active"
   | "disused"
@@ -88,15 +90,15 @@ export type StationPlacement =
   | "draft";
 
 /**
- * 駅。
- *
- * 駅はネットワークのNodeとは独立して存在する。
+ * 鉄道ネットワーク上の駅マーカー。
+ * 同一groupIdを持つマーカーは同一駅として扱う。
  */
 export interface RailwayStation {
   id: StationId;
   name: string;
   anchor: RailwayAnchor;
   placement: StationPlacement;
+  groupId?: StationGroupId;
 }
 
 /**

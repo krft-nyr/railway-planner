@@ -1,9 +1,16 @@
 import { checkedEditState } from "./state.js";
 
+import {
+  mergeStations,
+  splitStationGroup,
+  removeSingletonStationGroups,
+} from "./stationGroups.js";
+
 import type {
   RailwayEditState,
   RailwayStation,
   StationId,
+  StationGroupId,
 } from "../types.js";
 
 export interface StationEditSnapshot {
@@ -20,7 +27,7 @@ export interface StationEditHistory {
 export type StationEditAction =
   | {
       type: "add-draft";
-      station: Omit<RailwayStation, "placement">;
+      station: Omit<RailwayStation, "placement" | "groupId">;
     }
   | {
       type: "rename";
@@ -41,6 +48,16 @@ export type StationEditAction =
       type: "resolve-deletion";
       stationId?: StationId;
       confirm: boolean;
+    }
+  | {
+      type: "merge-stations";
+      stationIds: StationId[];
+      groupId: StationGroupId;
+      name?: string;
+    }
+  | {
+      type: "split-station-group";
+      stationId: StationId;
     };
 
 /**
@@ -104,7 +121,8 @@ function reduceStationEdit(
       const next = replaceStations(snapshot, [
         ...stations,
         {
-          ...action.station,
+          id: action.station.id,
+          anchor: action.station.anchor,
           name,
           placement: "draft",
         },
@@ -141,6 +159,43 @@ function reduceStationEdit(
             : station,
         ),
       );
+    }
+
+    case "merge-stations": {
+      if (
+        pendingDeletionIds.length > 0 ||
+        stations.some((station) => station.placement === "draft")
+      ) {
+        return snapshot;
+      }
+
+      const next = mergeStations(
+        stations,
+        action.stationIds,
+        {
+          groupId: action.groupId,
+          name: action.name,
+        },
+      );
+
+      return next === stations
+        ? snapshot
+        : replaceStations(snapshot, next);
+    }
+
+    case "split-station-group": {
+      if (
+        pendingDeletionIds.length > 0 ||
+        stations.some((station) => station.placement === "draft")
+      ) {
+        return snapshot;
+      }
+
+      const next = splitStationGroup(stations, action.stationId);
+
+      return next === stations
+        ? snapshot
+        : replaceStations(snapshot, next);
     }
 
     case "mark-deletion": {
@@ -234,7 +289,9 @@ function reduceStationEdit(
         data: {
           ...snapshot.data,
           stations: action.confirm
-            ? stations.filter((station) => !targets.has(station.id))
+            ? removeSingletonStationGroups(
+                stations.filter((station) => !targets.has(station.id)),
+              )
             : stations,
         },
         pendingDeletionIds: pendingDeletionIds.filter(

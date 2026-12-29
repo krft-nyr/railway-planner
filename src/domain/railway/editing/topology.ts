@@ -1,5 +1,7 @@
 import { normalizeAnchor } from "../anchor.js";
 
+import { removeSingletonStationGroups } from "./stationGroups.js";
+
 import {
   validateEditState,
   checkedEditState,
@@ -268,7 +270,7 @@ export function deleteSegment(
       ),
     },
 
-    stations,
+    stations: removeSingletonStationGroups(stations),
   });
 }
 
