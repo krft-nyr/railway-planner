@@ -73,6 +73,10 @@ import {
 
 import type { StationSelection } from "./stationSelection.js";
 
+import StationMergeDialog from "./components/StationMergeDialog.vue";
+import { createStationMergeRequest } from "./stationGrouping.js";
+import type { StationMergeRequest } from "./stationGrouping.js";
+
 import railwayDataUrl
   from "../data/logical/sakhalin-core.json?url";
 
@@ -117,6 +121,10 @@ const stationHistory = shallowRef<StationEditHistory | null>(null);
 const stationNameInput = ref("");
 
 let nextStationNumber = 0;
+
+let nextStationGroupNumber = 0;
+
+const pendingStationMerge = shallowRef<StationMergeRequest | null>(null);
 
 const draftStationIds = computed(() => new Set(
   stationHistory.value?.present.data.stations
@@ -459,6 +467,36 @@ const selectedStationCount = computed(() =>
   ),
 );
 
+const stationGroupingEnabled = computed(() =>
+  editorMode.value === "station" &&
+  stationTool.value === "none" &&
+  draftStationIds.value.size === 0 &&
+  pendingDeletionIds.value.size === 0,
+);
+
+const stationMergeRequest = computed(() => {
+  if (!stationGroupingEnabled.value || !stationHistory.value) {
+    return null;
+  }
+
+  return createStationMergeRequest(
+    stationHistory.value.present.data.stations,
+    stationSelection.value.stationIds,
+    selectedStationId.value,
+  );
+});
+
+const canMergeSelectedStations = computed(
+  () => stationMergeRequest.value !== null,
+);
+
+const canSplitSelectedStation = computed(() =>
+  stationGroupingEnabled.value &&
+  selectedStationCount.value === 1 &&
+  selectedStationIds.value.size > 1 &&
+  selectedStation.value?.station.groupId !== undefined,
+);
+
 const stationPanelTitle = computed(() => {
   if (editorMode.value === "route") {
     return "駅情報";
@@ -491,6 +529,15 @@ const showStationPanel = computed(
 watch(selectedStation, (entry) => {
   stationNameInput.value = entry?.station.name ?? "";
 }, { flush: "sync" });
+
+watch(stationMergeRequest, (request) => {
+  if (
+    pendingStationMerge.value !== null &&
+    pendingStationMerge.value !== request
+  ) {
+    pendingStationMerge.value = null;
+  }
+});
 
 /**
  * 駅編集と経路設定を切り替える。
@@ -625,6 +672,98 @@ function commitStationEdit(
 }
 
 /**
+ * 駅グループのIDを生成する。
+ */
+function allocateStationGroupId(): string {
+  const stations = stationHistory.value?.present.data.stations ?? [];
+  const usedIds = new Set(stations.map((station) => station.groupId));
+
+  let groupId: string;
+
+  do {
+    groupId = `station-group-${++nextStationGroupNumber}`;
+  } while (usedIds.has(groupId));
+
+  return groupId;
+}
+
+/**
+ * 駅統合を確定する。
+ */
+function commitStationMerge(
+  request: StationMergeRequest,
+  name?: string,
+): void {
+  if (stationMergeRequest.value !== request) {
+    return;
+  }
+
+  if (name !== undefined && !request.names.includes(name)) {
+    return;
+  }
+
+  commitStationEdit({
+    type: "merge-stations",
+    stationIds: request.stationIds,
+    groupId: allocateStationGroupId(),
+    name,
+  }, request.primaryId);
+}
+
+/**
+ * 選択中の駅の統合を開始する。
+ */
+function startStationMerge(): void {
+  const request = stationMergeRequest.value;
+
+  if (request === null) {
+    return;
+  }
+
+  if (request.names.length === 1) {
+    commitStationMerge(request);
+    return;
+  }
+
+  pendingStationMerge.value = request;
+}
+
+/**
+ * ダイアログで指定された駅名を使用して統合する。
+ */
+function confirmStationMerge(name?: string): void {
+  const request = pendingStationMerge.value;
+  pendingStationMerge.value = null;
+
+  if (request !== null) {
+    commitStationMerge(request, name);
+  }
+}
+
+/**
+ * 駅統合をキャンセルする。
+ */
+function cancelStationMerge(): void {
+  pendingStationMerge.value = null;
+}
+
+/**
+ * 選択中の駅グループを分割する。
+ */
+function splitSelectedStation(): void {
+  const stationId = selectedStationId.value;
+
+  if (!canSplitSelectedStation.value || stationId === null) {
+    return;
+  }
+
+  commitStationEdit({
+    type: "split-station-group",
+    stationId,
+  }, stationId);
+}
+
+/**
  * 駅名を保存する。
  */
 function saveStationName(): void {
@@ -713,6 +852,7 @@ function redoStationChange(): void {
 function handleEditorKeyDown(event: KeyboardEvent): void {
   if (
     editorMode.value !== "station" ||
+    pendingStationMerge.value !== null ||
     event.defaultPrevented ||
     event.isComposing ||
     !event.ctrlKey ||
@@ -1701,6 +1841,27 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </template>
+        <div
+          v-if="canMergeSelectedStations || canSplitSelectedStation"
+          class="station-route-actions"
+        >
+          <button
+            v-if="canMergeSelectedStations"
+            type="button"
+            class="station-route-button station-editor-tool--place"
+            @click="startStationMerge"
+          >
+            選択中の駅を統合
+          </button>
+          <button
+            v-else-if="canSplitSelectedStation"
+            type="button"
+            class="station-route-button station-route-button--neutral"
+            @click="splitSelectedStation"
+          >
+            選択中の駅を分割
+          </button>
+        </div>
       <template v-if="editorMode === 'station'">
         <template v-if="stationTool === 'place'">
           <div v-if="!selectedStation" class="station-editor-global-status">
@@ -1772,5 +1933,11 @@ onBeforeUnmount(() => {
       </template>
     </div>
   </aside>
+  <StationMergeDialog
+    v-if="pendingStationMerge"
+    :names="pendingStationMerge.names"
+    @confirm="confirmStationMerge"
+    @cancel="cancelStationMerge"
+  />
   </main>
 </template>
