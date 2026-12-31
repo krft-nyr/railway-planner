@@ -203,33 +203,31 @@ const resolvedRouteEndStationId = computed<StationId | null>(() => {
 
 /**
  * 経路上の全駅と距離情報。
- *
- * 経路探索結果が変更された場合に
- * 自動的に再計算される。
  */
-const routeStations =
-  computed<RailwayRouteStation[]>(() => {
-    const data = mapData.value;
+const routeStations = computed<RailwayRouteStation[]>(() => {
+  const data = mapData.value;
+  const resolution = routeResolution.value;
 
-    const resolution = routeResolution.value;
+  if (
+    data === null ||
+    resolution.status !== "ready"
+  ) {
+    return [];
+  }
 
-    if (
-      data === null ||
-      resolution.status !== "ready"
-    ) {
-      return [];
-    }
+  const waypointStationIds = [
+    resolution.resolvedStartStationId,
+    ...routeSelection.value.viaStationIds,
+    resolution.resolvedEndStationId,
+  ];
 
-    return collectRouteStations(
-      data.index,
-
-      data.stations.map(
-        ({ station }) => station,
-      ),
-
-      resolution.result,
-    );
-  });
+  return collectRouteStations(
+    data.index,
+    data.stations.map(({ station }) => station),
+    resolution.result,
+    waypointStationIds,
+  );
+});
 
 /**
  * 駅IDから駅名を取得する。
@@ -1513,7 +1511,7 @@ onBeforeUnmount(() => {
               起点
             </span>
             <div class="route-waypoint__name">
-              {{ stationName(resolvedRouteStartStationId) }}
+              {{ stationName(routeSelection.startStationId) }}
             </div>
           </div>
           <button
@@ -1581,7 +1579,7 @@ onBeforeUnmount(() => {
               終点
             </span>
             <div class="route-waypoint__name">
-              {{ stationName(resolvedRouteEndStationId) }}
+              {{ stationName(routeSelection.endStationId) }}
             </div>
           </div>
           <button
@@ -1685,10 +1683,14 @@ onBeforeUnmount(() => {
                       class="route-stations__point"
                       :class="{
                         'route-stations__point--start':
-                          index === 0,
-
+                          entry.station.id === resolvedRouteStartStationId &&
+                          Math.abs(entry.cumulativeDistanceM) <= 0.000001,
                         'route-stations__point--end':
-                          index === routeStations.length - 1,
+                          entry.station.id === resolvedRouteEndStationId &&
+                          Math.abs(
+                            entry.cumulativeDistanceM -
+                            routeResolution.result.distanceM
+                          ) <= 0.000001,
                       }"
                     ></span>
                     <span>

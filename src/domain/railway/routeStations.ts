@@ -164,34 +164,162 @@ function collectTraversalStations(
   return result;
 }
 
+const STATION_DISTANCE_EPSILON_M = 0.000001;
+
+interface StationVisit {
+  occurrence: StationOccurrence;
+  markerIds: Set<StationId>;
+  priority: number;
+}
+
+function sameDistance(a: number, b: number): boolean {
+  return Math.abs(a - b) <= STATION_DISTANCE_EPSILON_M;
+}
 
 /**
- * 経路探索結果から、
- * 経路上の全駅を通過順に抽出する。
+ * 同じ駅の連続したマーカーを1回の通過として扱う。
+ */
+function collapseStationOccurrences(
+  occurrences: readonly StationOccurrence[],
+  route: RailwayRouteResult,
+  waypointStationIds: readonly StationId[],
+): StationOccurrence[] {
+  const waypointDistances = [0];
+
+  for (const leg of route.legs) {
+    waypointDistances.push(
+      waypointDistances[waypointDistances.length - 1]! +
+      leg.distanceM,
+    );
+  }
+
+  function getPriority(occurrence: StationOccurrence): number {
+    let priority =
+      sameDistance(occurrence.cumulativeDistanceM, 0) ||
+      sameDistance(occurrence.cumulativeDistanceM, route.distanceM)
+        ? 1
+        : 0;
+
+    for (let i = 0; i < waypointStationIds.length; i++) {
+      if (
+        waypointStationIds[i] !== occurrence.station.id ||
+        !sameDistance(
+          waypointDistances[i]!,
+          occurrence.cumulativeDistanceM,
+        )
+      ) {
+        continue;
+      }
+
+      const isEndpoint =
+        i === 0 || i === waypointStationIds.length - 1;
+
+      priority = Math.max(priority, isEndpoint ? 3 : 2);
+    }
+
+    return priority;
+  }
+
+  function mergeVisit(
+    target: StationVisit,
+    source: StationVisit,
+  ): void {
+    for (const id of source.markerIds) {
+      target.markerIds.add(id);
+    }
+
+    if (
+      source.priority > target.priority ||
+      (
+        source.priority === target.priority &&
+        source.occurrence.station.id.localeCompare(
+          target.occurrence.station.id,
+        ) < 0
+      )
+    ) {
+      target.occurrence = source.occurrence;
+      target.priority = source.priority;
+    }
+  }
+
+  // 同一地点で発生する重複を除去する。
+  const distinct: StationVisit[] = [];
+  const lastByIdentity = new Map<string, StationVisit>();
+
+  for (const occurrence of occurrences) {
+    const { station, cumulativeDistanceM } = occurrence;
+    const identity = station.groupId === undefined
+      ? `station:${station.id}`
+      : `group:${station.groupId}`;
+
+    const visit: StationVisit = {
+      occurrence,
+      markerIds: new Set([station.id]),
+      priority: getPriority(occurrence),
+    };
+
+    const previous = lastByIdentity.get(identity);
+
+    if (
+      previous &&
+      sameDistance(
+        previous.occurrence.cumulativeDistanceM,
+        cumulativeDistanceM,
+      )
+    ) {
+      mergeVisit(previous, visit);
+      continue;
+    }
+
+    distinct.push(visit);
+    lastByIdentity.set(identity, visit);
+  }
+
+  // 異なる位置にある連続した統合駅マーカーをまとめる。
+  const visits: StationVisit[] = [];
+
+  for (const visit of distinct) {
+    const previous = visits.at(-1);
+    const groupId = visit.occurrence.station.groupId;
+
+    if (
+      previous &&
+      groupId !== undefined &&
+      groupId === previous.occurrence.station.groupId &&
+      ![...visit.markerIds].some(
+        (id) => previous.markerIds.has(id),
+      ) &&
+      !(previous.priority > 0 && visit.priority > 0)
+    ) {
+      mergeVisit(previous, visit);
+      continue;
+    }
+
+    visits.push(visit);
+  }
+
+  return visits.map((visit) => visit.occurrence);
+}
+
+/**
+ * 経路探索結果から経路上の全駅を通過順に抽出する。
  */
 export function collectRouteStations(
   index: RailwayNetworkIndex,
-
   stations: readonly RailwayStation[],
-
   route: RailwayRouteResult,
+  waypointStationIds: readonly StationId[] = [],
 ): RailwayRouteStation[] {
   const indexedStations =
     stations.map<IndexedStation>((station) => ({
       station,
-
-      anchor: normalizeAnchor(
-        index,
-        station.anchor,
-      ),
+      anchor: normalizeAnchor(index, station.anchor),
     }));
 
   const occurrences: StationOccurrence[] = [];
-
   let cumulativeDistanceM = 0;
 
   // 実際の通過区間を順番に走査する。
-
   for (const traversal of route.traversals) {
     occurrences.push(
       ...collectTraversalStations(
@@ -206,15 +334,11 @@ export function collectRouteStations(
   }
 
   // 起点と終点が同一地点の場合。
-
   if (route.traversals.length === 0) {
     const firstLeg = route.legs[0];
 
     if (firstLeg) {
-      const anchor = normalizeAnchor(
-        index,
-        firstLeg.from,
-      );
+      const anchor = normalizeAnchor(index, firstLeg.from);
 
       for (const entry of indexedStations) {
         if (anchorsEqual(entry.anchor, anchor)) {
@@ -228,61 +352,26 @@ export function collectRouteStations(
   }
 
   // 累積距離順に並べる。
-
   occurrences.sort(
     (a, b) =>
-      a.cumulativeDistanceM -
-        b.cumulativeDistanceM ||
-
-      a.station.id.localeCompare(
-        b.station.id,
-      ),
+      a.cumulativeDistanceM - b.cumulativeDistanceM ||
+      a.station.id.localeCompare(b.station.id),
   );
 
-  const result: RailwayRouteStation[] = [];
+  // 統合駅を考慮して重複した通過を整理する。
+  const visits = collapseStationOccurrences(
+    occurrences,
+    route,
+    waypointStationIds,
+  );
 
-  const lastOccurrences = new Map<
-    StationId,
-    number
-  >();
-
-  for (const occurrence of occurrences) {
-    const {
-      station,
-      cumulativeDistanceM,
-    } = occurrence;
-
-    // Segmentの境界や経由駅で発生する
-    // 同一通過の重複を除去する。
-    //
-    // 離れた累積距離で再び同じ駅を
-    // 通過した場合は除去しない。
-
-    if (
-      lastOccurrences.get(station.id) ===
-        cumulativeDistanceM
-    ) {
-      continue;
-    }
-
-    const previous = result.at(-1);
-
-    result.push({
-      station,
-
-      cumulativeDistanceM,
-
-      distanceFromPreviousM: previous
-        ? cumulativeDistanceM -
-          previous.cumulativeDistanceM
-        : null,
-    });
-
-    lastOccurrences.set(
-      station.id,
-      cumulativeDistanceM,
-    );
-  }
-
-  return result;
+  // 整理後の駅一覧から駅間距離を再計算する。
+  return visits.map((occurrence, index) => ({
+    station: occurrence.station,
+    cumulativeDistanceM: occurrence.cumulativeDistanceM,
+    distanceFromPreviousM: index === 0
+      ? null
+      : occurrence.cumulativeDistanceM -
+        visits[index - 1]!.cumulativeDistanceM,
+  }));
 }
