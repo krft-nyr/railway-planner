@@ -310,3 +310,161 @@ test(
     );
   },
 );
+
+test("統合駅のどちらを起点に指定しても最適なマーカーを選択する", () => {
+  const state = createTestState();
+
+  state.stations[0]!.groupId = "group-ab";
+  state.stations[1]!.groupId = "group-ab";
+
+  const index = validateEditState(state);
+
+  for (const startStationId of ["station-a", "station-b"]) {
+    const resolution = resolveRouteSelection(
+      index,
+      state.stations,
+      {
+        startStationId,
+        viaStationIds: [],
+        endStationId: "station-c",
+      },
+    );
+
+    if (resolution.status !== "ready") {
+      assert.fail("経路探索に失敗した");
+    }
+
+    assert.equal(resolution.resolvedStartStationId, "station-b");
+    assert.equal(resolution.resolvedEndStationId, "station-c");
+    assert.deepEqual(resolution.result.legs[0]?.from, {
+      type: "node",
+      nodeId: "b",
+    });
+  }
+});
+
+test("統合駅のどちらを終点に指定しても最適なマーカーを選択する", () => {
+  const state = createTestState();
+
+  state.stations[0]!.groupId = "group-ab";
+  state.stations[1]!.groupId = "group-ab";
+
+  const index = validateEditState(state);
+
+  for (const endStationId of ["station-a", "station-b"]) {
+    const resolution = resolveRouteSelection(
+      index,
+      state.stations,
+      {
+        startStationId: "station-c",
+        viaStationIds: [],
+        endStationId,
+      },
+    );
+
+    if (resolution.status !== "ready") {
+      assert.fail("経路探索に失敗した");
+    }
+
+    assert.equal(resolution.resolvedStartStationId, "station-c");
+    assert.equal(resolution.resolvedEndStationId, "station-b");
+    assert.deepEqual(resolution.result.legs[0]?.to, {
+      type: "node",
+      nodeId: "b",
+    });
+  }
+});
+
+test("起点と終点が両方とも統合駅の場合に到達可能な組み合わせを選択する", () => {
+  const state = createTestState();
+
+  state.stations[0]!.groupId = "group-ab";
+  state.stations[1]!.groupId = "group-ab";
+  state.stations[2]!.groupId = "group-cd";
+  state.stations[3]!.groupId = "group-cd";
+
+  const index = validateEditState(state);
+
+  const resolution = resolveRouteSelection(
+    index,
+    state.stations,
+    {
+      startStationId: "station-a",
+      viaStationIds: [],
+      endStationId: "station-d",
+    },
+  );
+
+  if (resolution.status !== "ready") {
+    assert.fail("経路探索に失敗した");
+  }
+
+  assert.equal(resolution.resolvedStartStationId, "station-b");
+  assert.equal(resolution.resolvedEndStationId, "station-c");
+});
+
+test("統合駅を経由駅に指定した場合は指定マーカーを維持する", () => {
+  const state = createTestState();
+
+  state.stations[0]!.groupId = "group-ab";
+  state.stations[1]!.groupId = "group-ab";
+
+  const index = validateEditState(state);
+
+  const routeA = resolveRouteSelection(
+    index,
+    state.stations,
+    {
+      startStationId: "station-c",
+      viaStationIds: ["station-a"],
+      endStationId: "station-c",
+    },
+  );
+
+  const routeB = resolveRouteSelection(
+    index,
+    state.stations,
+    {
+      startStationId: "station-c",
+      viaStationIds: ["station-b"],
+      endStationId: "station-c",
+    },
+  );
+
+  if (routeA.status !== "ready" || routeB.status !== "ready") {
+    assert.fail("経路探索に失敗した");
+  }
+
+  assert.deepEqual(routeA.result.legs[0]?.to, {
+    type: "node",
+    nodeId: "a",
+  });
+
+  assert.deepEqual(routeB.result.legs[0]?.to, {
+    type: "node",
+    nodeId: "b",
+  });
+
+  assert.ok(routeA.result.distanceM > routeB.result.distanceM);
+});
+
+test("駅を統合しても物理的に接続されていないマーカー間は移動できない", () => {
+  const state = createTestState();
+
+  state.stations[0]!.groupId = "group-ad";
+  state.stations[3]!.groupId = "group-ad";
+
+  const index = validateEditState(state);
+
+  const resolution = resolveRouteSelection(
+    index,
+    state.stations,
+    {
+      startStationId: "station-b",
+      viaStationIds: ["station-d"],
+      endStationId: "station-c",
+    },
+  );
+
+  assert.equal(resolution.status, "unreachable");
+});

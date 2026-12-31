@@ -180,6 +180,28 @@ const routeResolution =
   });
 
 /**
+ * 実際の経路探索で採用された起点マーカー。
+ */
+const resolvedRouteStartStationId = computed<StationId | null>(() => {
+  const resolution = routeResolution.value;
+
+  return resolution.status === "ready"
+    ? resolution.resolvedStartStationId
+    : routeSelection.value.startStationId;
+});
+
+/**
+ * 実際の経路探索で採用された終点マーカー。
+ */
+const resolvedRouteEndStationId = computed<StationId | null>(() => {
+  const resolution = routeResolution.value;
+
+  return resolution.status === "ready"
+    ? resolution.resolvedEndStationId
+    : routeSelection.value.endStationId;
+});
+
+/**
  * 経路上の全駅と距離情報。
  *
  * 経路探索結果が変更された場合に
@@ -937,15 +959,16 @@ function handleStationClick(
 function refreshMarkerStyles(): void {
   const route = routeSelection.value;
   const isRouteMode = editorMode.value === "route";
+  const startStationId = resolvedRouteStartStationId.value;
+  const endStationId = resolvedRouteEndStationId.value;
 
   for (const [id, marker] of markers) {
     const element = marker.getElement();
 
     const selected = selectedStationIds.value.has(id);
-    const isStart = isRouteMode && id === route.startStationId;
-    const isEnd = isRouteMode && id === route.endStationId;
+    const isStart = isRouteMode && id === startStationId;
+    const isEnd = isRouteMode && id === endStationId;
     const isVia = isRouteMode && route.viaStationIds.includes(id);
-
     const isDraft = draftStationIds.value.has(id);
     const isPendingDeletion = pendingDeletionIds.value.has(id);
 
@@ -954,7 +977,10 @@ function refreshMarkerStyles(): void {
     element.classList.toggle("station-marker--route-end", isEnd);
     element.classList.toggle("station-marker--route-via", isVia);
     element.classList.toggle("station-marker--draft", isDraft);
-    element.classList.toggle("station-marker--pending-deletion", isPendingDeletion);
+    element.classList.toggle(
+      "station-marker--pending-deletion",
+      isPendingDeletion,
+    );
 
     element.setAttribute("aria-pressed", String(selected));
 
@@ -1410,15 +1436,12 @@ watch(
 );
 
 /**
- * 経路探索結果が変更されたら
- * 地図上の経路を更新する。
+ * 経路探索結果が変更されたら経路とマーカーを更新する。
  */
-watch(
-  routeResolution,
-  () => {
-    updateRouteLayer();
-  },
-);
+watch(routeResolution, () => {
+  updateRouteLayer();
+  refreshMarkerStyles();
+});
 
 onMounted(() => {
   window.addEventListener("keydown", handleEditorKeyDown);
@@ -1490,7 +1513,7 @@ onBeforeUnmount(() => {
               起点
             </span>
             <div class="route-waypoint__name">
-              {{ stationName(routeSelection.startStationId) }}
+              {{ stationName(resolvedRouteStartStationId) }}
             </div>
           </div>
           <button
@@ -1558,7 +1581,7 @@ onBeforeUnmount(() => {
               終点
             </span>
             <div class="route-waypoint__name">
-              {{ stationName(routeSelection.endStationId) }}
+              {{ stationName(resolvedRouteEndStationId) }}
             </div>
           </div>
           <button
